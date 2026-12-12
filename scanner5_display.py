@@ -295,24 +295,53 @@ def make_chart(sym,path,direction=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    h1=fetch_candles(sym,"1h");m15=fetch_candles(sym,"15m");m5=fetch_candles(sym,"5m")
-    if min(len(h1),len(m15),len(m5))<100:raise RuntimeError("Insufficient chart candles")
-    vis=h1[-50:];fig,axs=plt.subplots(5,1,figsize=(14,18),gridspec_kw={"height_ratios":[3.8,1.3,1.3,1.3,1.3]},constrained_layout=True)
-    price,im1,ra,im15,im5=axs;draw_candles(price,vis);n=draw_smc(price,m15,vis)
+    from scanner5_engine import sqzmom_histogram
+    h1=fetch_candles(sym,"1h")
+    m15=fetch_candles(sym,"15m")
+    m5=fetch_candles(sym,"5m")
+    m1=fetch_candles(sym,"1m")
+    if min(len(h1),len(m15),len(m5),len(m1))<100:
+        raise RuntimeError("Insufficient chart candles")
+    vis=h1[-50:]
+    fig,axs=plt.subplots(5,1,figsize=(14,18),
+        gridspec_kw={"height_ratios":[3.8,1.3,1.3,1.3,1.3]},
+        constrained_layout=True)
+    price,im1,sqz,im5,im1m=axs
+    draw_candles(price,vis)
+    n=draw_smc(price,m15,vis)
     price.set_title(f"{sym} | 1H PRICE + 15M SMC ORDER BLOCKS ({n})"+(f" | {direction}" if direction else ""))
-    for ax,cs,label in ((im1,h1,"1H"),(im15,m15,"15M"),(im5,m5,"5M")):
-        md,sg=impulse(cs);md=md[-50:];sg=sg[-50:]
-        ax.plot(range(len(md)),md,label=f"Impulse MD {label}",color="#2962FF");ax.plot(range(len(sg)),sg,label="Impulse Signal",color="#FF6D00")
-        ax.axhline(0,color="#888",linewidth=.7);ax.legend(loc="upper left",frameon=False)
-    raw=rsi([c.close for c in h1]);valid=[float(x) for x in raw if x is not None];sig=ema(valid,9)
-    ra.plot(range(len(raw[-50:])),raw[-50:],label="RSI (14)",color="#7E57C2");ra.plot(range(len(sig[-50:])),sig[-50:],label="RSI Signal (EMA 9)",color="#FBC02D")
-    for y in (30,50,70):ra.axhline(y,color="#888",linestyle="--",linewidth=.7)
-    ra.set_ylim(0,100);ra.set_title("1H RSI (14) + RSI SIGNAL (EMA 9)");ra.legend(loc="upper left",frameon=False)
-    for ax in axs:ax.grid(True,alpha=.2)
-    for ax,cs in ((price,vis),(im1,h1[-50:]),(ra,vis),(im15,m15[-50:]),(im5,m5[-50:])):
+    md,sg=impulse(h1)
+    price_data=md[-50:]
+    signal_data=sg[-50:]
+    im1.plot(range(len(price_data)),price_data,label="Impulse MD 1H",color="#2962FF")
+    im1.plot(range(len(signal_data)),signal_data,label="Impulse Signal 1H",color="#FF6D00")
+    im1.axhline(0,color="#888",linewidth=.7)
+    im1.legend(loc="upper left",frameon=False)
+    im1.set_title("1H IMPULSE MACD")
+    histogram=sqzmom_histogram(m15)[-50:]
+    hist_values=[float(v) if v is not None else 0.0 for v in histogram]
+    hist_colors=["#26A69A" if v>=0 else "#EF5350" for v in hist_values]
+    sqz.bar(range(len(hist_values)),hist_values,color=hist_colors,width=.8)
+    sqz.axhline(0,color="#888",linewidth=.7)
+    sqz.set_title("15M SQZMOM HISTOGRAM — LAST FOUR TIPS DRIVE FILTER 2")
+    for ax,cs,label in ((im5,m5,"5M"),(im1m,m1,"1M")):
+        _,line=impulse(cs)
+        values=line[-50:]
+        ax.plot(range(len(values)),values,label=f"Impulse MACD Signal {label}",color="#FF6D00")
+        ax.axhline(0,color="#888",linewidth=.7)
+        ax.legend(loc="upper left",frameon=False)
+        ax.set_title(f"{label} IMPULSE MACD SIGNAL LINE")
+    for ax in axs:
+        ax.grid(True,alpha=.2)
+    for ax,cs in ((price,vis),(im1,h1[-50:]),(sqz,m15[-50:]),(im5,m5[-50:]),(im1m,m1[-50:])):
         _format_chart_time_axis(ax,cs)
-    price.set_ylabel("Price");im1.set_ylabel("Impulse");ra.set_ylabel("RSI");im15.set_ylabel("Impulse");im5.set_ylabel("Impulse")
-    fig.savefig(path,dpi=130,bbox_inches="tight");plt.close(fig)
+    price.set_ylabel("Price")
+    for ax in (im1,sqz,im5,im1m):
+        ax.set_ylabel("Indicator")
+    fig.savefig(path,dpi=130,bbox_inches="tight")
+    plt.close(fig)
+
+
 def send_signal_charts(symbols,signals,archive_dir=None):
     token=os.getenv("TELEGRAM_BOT_TOKEN","").strip();chat=os.getenv("TELEGRAM_CHAT_ID","").strip()
     if (not token or not chat) and archive_dir is None:return
