@@ -1,46 +1,63 @@
-# Scanner 5 — independent production contract
+# Scanner 5 — clean basket-to-signal engine
 
-## Scope and isolation
-- Scanner 5 lives only in this repository. Scanner 7.97 is not modified or imported.
-- Kraken Futures only: scan every active, tradeable Futures instrument. No baskets, rankings, spot instruments, order execution, or inherited Scanner 4/7.97 signal engines.
-- BTC (PF_XBTUSD) and XAUT (PF_XAUTUSD) are permanent report-context symbols.
+## Scope and preserved infrastructure
+- Kraken Futures only. No spot market, no order execution, and no imports from Scanner 7.97 or other scanner signal engines.
+- The signal engine is rebuilt in `scanner5_engine.py`. Legacy signal-analysis code is not called or retained in `scanner.py`.
+- Preserve the Telegram control panel, START/STOP, manual report, clear-today-signals control, state persistence, report archives, chart delivery, daily package, and 23:50 Tehran aggregate report.
+- Keep BTC (`PF_XBTUSD`) and XAUT (`PF_XAUTUSD`) as permanent report-context symbols.
+- Per-symbol remove buttons exclude that symbol persistently from future baskets. The next eligible ranked contract fills the slot.
+- Only one GitHub Actions workflow exists for Scanner 5. The workflow uses a shared concurrency group with `cancel-in-progress: true`, so a newly activated run cancels the previous active run rather than running a duplicate in parallel.
 
-## Signal engine
-1. Use closed Kraken Futures candles only; the still-forming candle is discarded.
-2. On 1h, detect the cross of LazyBear Impulse MACD MD and its 9-period SMA signal line.
-3. Normal entry eligibility is the symbol's own latest 1h cross candle plus the next five closed 1h candles (age 0–5). A newer cross replaces the older cross. Emit at most one signal per symbol/BTC-cross key.
-4. **BTC golden-time exception:** while BTC's latest 1h Impulse MACD cross is age 0–5, an altcoin may bypass only its own independent-cross/age requirement when its current closed 1h Impulse MD is on the same side of its 9-period signal line as BTC's cross direction. BTC and XAUT are excluded from this bypass. The bypass uses the BTC cross timestamp/age for deduplication and reporting. If alignment is absent, the symbol must satisfy the normal independent-cross rule.
-5. Calculate RSI(14), then EMA(9) of the RSI values as the RSI Signal line. The latest closed Signal-line value must be higher than its prior value for BUY, or lower for SELL, simultaneously on 1h, 5m and 1m. This and every following filter remain mandatory during golden time.
-6. Dual SMC confirmation is required: the latest still-active, unmitigated 15m order block for the symbol AND the latest still-active, unmitigated 15m order block for BTC must both have the signal direction. Internal and Swing OBs are considered; the newest surviving block across those types wins. Missing or opposite-direction blocks reject the signal. BTC data is fetched once per scan cycle and reused.
-7. Symbol and BTC anti-contact confirmations are both required: none of the last five fully closed 15m candles for either the symbol or BTC may touch any active opposing-direction Internal or Swing order block that existed before that candle. The complete candle range (wicks included) is checked against the OB zone; boundary contact counts. Insufficient history or an indeterminate result blocks the signal.
-8. No ADX/ER, Technical Rating, RSI-fatigue, basket, or market-phase condition blocks a signal. Technical Ratings and BTC/XAUT market phase are report-only.
+## Engine activation gate — BTC only
+Both conditions must be true simultaneously:
+1. BTC 1h LazyBear Impulse MACD MD crosses its SMA(9) signal line, and the cross confirmation is strictly less than five hours old. Only fully closed candles are used.
+2. The latest confirmed/closed BTC 15m SMC order block (Internal or Swing, newest surviving block) has the same direction as the BTC cross.
 
-## Reports and controls
-- Telegram controls: START SCAN, STOP SCAN, MANUAL DAILY REPORT, CLEAR TODAY SIGNALS.
-- Manual reports remain available while market scanning is stopped or running. Manual and scheduled reports run independently of the market scan.
-- Automatic signal reports are sent when a new signal is emitted; the daily aggregate report runs from 23:50 Tehran time and is marked sent only after successful Telegram delivery.
-- Manual/daily reports include today's Tehran-time signal history, entry and current prices (current price is N/A when no live ticker is available), movement against signal direction, per-symbol Technical Rating and Impulse status on 5m/15m/30m/1h/4h/1d, and BTC/XAUT 1h context. Golden-time history entries retain the gold circle. The last-cycle funnel reports native symbol crosses separately from BTC golden-bypass entries.
-- Historical records without the dual-SMC engine metadata are explicitly labeled as legacy; they are not retroactively represented as dual-SMC-confirmed.
+If either condition fails, no altcoin basket scan or signal filter is run. The gate is not an asset-level filter.
+
+## Dynamic ten-contract Futures basket
+- Read active, tradeable Kraken Futures instruments and live tickers on each scan cycle.
+- Direction is inherited from the BTC 1h Impulse cross.
+- BUY: rank eligible contracts by greatest positive 24h percentage change.
+- SELL: rank eligible contracts by greatest negative 24h percentage change.
+- Exclude BTC, XAUT, and symbols explicitly removed with a Telegram remove button.
+- Select up to ten ranked contracts. Preserve each contract's original entry timestamp while it remains continuously in the basket; if it leaves and later re-enters, start a new timer.
+- The 30-minute final-filter clock starts at the instant that individual symbol first enters the current basket.
+
+## Four strictly sequential asset filters
+Every stage receives only the previous stage's passed symbols. For each stage, report:
+- input = previous stage output;
+- rejected = input minus output;
+- output = passed;
+- input = rejected + output.
+No rejected symbol is sent to a later stage.
+
+1. **1h regular MACD direction:** the symbol's own 1h MACD line must be above its signal line for BUY or below it for SELL.
+2. **15m SQZMOM shape:** calculate the LazyBear-style SQZMOM histogram using closed 15m candles. Connect the tips of the last four histogram bars. BUY requires a trough followed by two rising segments (the Persian “۷” shape); SELL requires a peak followed by two falling segments (the Persian “۸” shape). A monotonic line or an incomplete pivot is rejected.
+3. **5m Impulse MACD Signal slope:** the latest closed Impulse MACD Signal-line segment must slope in the BTC direction.
+4. **1m Impulse MACD Signal pivot:** inspect the last four closed 1m Signal-line values. BUY requires a trough and then two rising segments; SELL requires a peak and then two falling segments. The symbol has until 30 minutes after its own basket-entry timestamp to confirm this pivot. If it confirms, emit and persist the signal immediately. If the 30-minute window expires first, reject it.
+
+No RSI slope, SMC filter on individual altcoins, anti-contact filter, ADX/ER, Technical Rating, or legacy signal condition is an entry gate.
+
+## Signal history and delivery
+- Persist exact signal time, signal price, symbol, direction, BTC cross time, basket-entry time, and filter evidence.
+- Dedupe a signal to one emission per symbol, direction, basket entry, BTC cross, and engine version.
+- Automatic reports show the ranked basket, weekly/daily/hourly change, 1h RSI, Technical Rating on 5m/15m/30m/1h/4h/1d, and Impulse MACD direction on those six timeframes. Rating uses green/red/neutral circles; MACD uses BUY/SELL/N/A text.
+- Automatic signal reports remain separate from manual reports.
+- Manual report shows today's Tehran-time signal history, original entry price/time, current price, movement in signal direction, and the real last-completed-cycle four-stage funnel table.
+- Telegram remove buttons on basket reports persistently exclude a selected symbol.
+- The daily aggregate report runs at 23:50 Asia/Tehran and is marked delivered only after successful Telegram delivery.
+- The clear-history control clears only daily signal history; it does not erase the permanent symbol-exclusion list or engine state.
 
 ## Charts
-Each BTC, XAUT and signaled-symbol chart has five stacked panels:
-1. 1h price candles with active 15m Internal/Swing SMC order-block overlays.
-2. 1h Impulse MD and Signal lines.
-3. 1h RSI(14) and RSI Signal EMA(9).
-4. 15m Impulse MD and Signal lines.
-5. 5m Impulse MD and Signal lines.
+Five panels:
+1. 1h price with 15m SMC order-block context.
+2. 1h Impulse MACD.
+3. 15m SQZMOM histogram, including the last-four-bar pivot shape.
+4. 5m Impulse MACD Signal line.
+5. 1m Impulse MACD Signal line, including the final pivot shape.
 
-## Technical calculations
-- Impulse MD uses typical price, SMMA(34) of highs/lows, ZLEMA(34), and the difference outside the SMMA channel; the signal is SMA(9) of MD.
-- RSI(14) uses Wilder smoothing: initial average gain/loss is the simple average of the first 14 close-to-close gains/losses; each later average is `(prior_average * 13 + current_gain_or_loss) / 14`; RSI is `100 - 100/(1 + average_gain/average_loss)` with explicit 50/100 edge cases. The RSI Signal is EMA(9) of valid RSI values, seeded from the first valid RSI value, with alpha `2/(9+1)=0.2` and recurrence `Signal_t = 0.2*RSI_t + 0.8*Signal_(t-1)`. Directional slope is the sign of `Signal_t - Signal_(t-1)` using the two latest closed-candle values; it is a one-bar direction test, not a regression slope.
-- Technical Rating is an internal TradingView-style approximation using 15 moving-average and 11 oscillator votes; it is informational, not an entry gate.
-- BTC/XAUT hourly phase uses ADX(14), ER(20), volatility compression, EMA(20/50), RSI(14), Impulse alignment/histogram and 48-bar range location. It is informational only.
-
-## State and safety
-- Runtime signal history is stored under the scanner5_v1 namespace; the daily-report receipt is stored separately so a live scan cannot overwrite the 23:50 delivery marker.
-- Existing legacy signal history is retained but labeled.
-- No orders are ever placed.
-
-
-## Added BTC 15m anti-contact confirmation (v3)
-A directional signal now also requires that none of the last five fully closed BTC 15m candles touched any active opposing-direction SMC order block. The test checks the full candle range (wicks included) against every active Internal and Swing order-block zone that existed before that candle. Boundary contact counts as a touch. If 15m history is insufficient to evaluate the five-candle window, the signal is rejected (fail closed). The BTC latest active box must still match the signal direction, and the symbol's latest active 15m box must also match.
+## Data and execution safety
+- Only fully closed candles are used for all signal calculations.
+- Insufficient or unavailable data fails closed for the affected gate/filter.
+- The scanner never places orders.
