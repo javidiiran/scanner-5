@@ -880,6 +880,17 @@ def build_message(signals,state,tickers,manual=False,basket=None):
         lines.append(txt)
         lines.extend(report_indicator_lines(sym))
     if manual:
+        snapshot = state.get("last_baskets") if isinstance(state.get("last_baskets"), dict) else {}
+        lifecycle = state.get("btc_scan_lifecycle") if isinstance(state.get("btc_scan_lifecycle"), dict) else {}
+        basket_direction = snapshot.get("direction") or lifecycle.get("direction") or state.get("last_basket_direction")
+        cross_time_ms = snapshot.get("cross_time_ms") or lifecycle.get("cross_time_ms") or state.get("last_basket_cross_time_ms")
+        lines.append("جهت آخرین تقاطع بیت‌کوین و مبنای سبدها: " + str(basket_direction or "نامشخص"))
+        if cross_time_ms:
+            try:
+                cross_dt = datetime.fromtimestamp(int(cross_time_ms)/1000, tz=timezone.utc).astimezone(REPORT_TZ)
+                lines.append(f"زمان تقاطع مبنا: {cross_dt:%Y-%m-%d %H:%M:%S} تهران")
+            except Exception:
+                pass
         lines.extend(["","━━ DAILY SIGNAL HISTORY ━━"])
         today=datetime.now(REPORT_TZ).date()
         items=[]
@@ -960,38 +971,6 @@ def build_message(signals,state,tickers,manual=False,basket=None):
         else:
             lines.append("گزارش زنجیره‌ای معتبر برای آخرین چرخه موجود نیست.")
     else:
-        active_basket = basket if isinstance(basket, list) else state.get("last_basket", [])
-        lines.extend(["","━━ ALLOWED FUTURES BASKETS | 6H ━━"])
-        fr = state.get("last_filter_report") or {}
-        gate = fr.get("gate", {})
-        lines.append("جهت موتور: " + str(fr.get("direction", "نامشخص")))
-        lines.append("شرط BTC: " + ("فعال" if gate.get("active") else str(gate.get("reason", "نامشخص"))))
-        if not active_basket:
-            if fr.get("market_data_refreshing"):
-                lines.append(f"در حال تکمیل داده‌های بسته‌شده شش‌ساعته؛ باقی‌مانده: {fr.get('six_hour_pending',0)} ارز.")
-            else:
-                lines.append("دروازه BTC فعال نیست یا سبد واجد شرایطی پیدا نشد.")
-        for rank, entry in enumerate(active_basket, 1):
-            symbol = entry.get("symbol", "N/A")
-            six_hour_text = fmt_change(entry.get("six_hour_change"))
-            adx_text = f"{float(entry['adx']):.1f}" if entry.get("adx") is not None else "N/A"
-            er_text = f"{float(entry['er']):+.3f}" if entry.get("er") is not None else "N/A"
-            score_text = f"{float(entry['adx_er_score']):.2f}" if entry.get("adx_er_score") is not None else "N/A"
-            source_labels = {"6H_MOVERS":"رشد/افت ۶ساعته","6H_ADX_ER":"ADX+ER ۶ساعته"}
-            source_text = " + ".join(source_labels.get(x,x) for x in entry.get("basket_sources",[]))
-            try:
-                metrics = market_metrics(symbol, tickers.get(symbol, {}))
-                weekly_cs = fetch_candles(symbol, "1d")
-                weekly = ((weekly_cs[-1].close / weekly_cs[-8].close - 1.0) * 100.0 if len(weekly_cs) >= 8 and weekly_cs[-8].close > 0 else None)
-                hourly = metrics.get("hourly_change")
-                rsi_value = metrics.get("rsi_1h")
-            except Exception:
-                weekly = hourly = rsi_value = None
-            rsi_text = f"{rsi_value:.1f}" if rsi_value is not None else "N/A"
-            entered = int(entry.get("entered_at_ms", 0) or 0)
-            elapsed_min = max(0, int((time.time()*1000-entered)/60000)) if entered else 0
-            lines.append(f"{rank}. 🔵 {symbol} | مبنای ورود: {source_text} | تغییر ۶ساعته {six_hour_text} | ADX {adx_text} | ER {er_text} | امتیاز ADX×ER {score_text} | هفتگی {fmt_change(weekly)} | روزانه {fmt_change(metrics.get('daily_change'))} | ساعتی {fmt_change(hourly)} | RSI 1H {rsi_text} | حضور در سبد {elapsed_min} دقیقه")
-            lines.extend(report_indicator_lines(symbol))
         lines.extend(["","━━ NEW SIGNALS ━━"])
         if not signals:
             lines.append("در این چرخه سیگنال تأییدشده‌ای وجود ندارد.")
@@ -1081,7 +1060,10 @@ def run(manual_report=False,status_report=False):
         LOG.warning("Ticker snapshot unavailable; scanning/report continues with N/A live prices: %s",exc)
         tickers={}
     if manual_report:
-        cycle_id=datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S_%f")+f"-{os.getpid()}"
+        from scanner5_engine import refresh_basket_snapshot
+        state = refresh_basket_snapshot(state)
+        state = save_state(state)
+        cycle_id=datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S_%f")+f"-{os.getpid()"
         archive_dir=Path(__file__).resolve().parent/"reports"/datetime.now(REPORT_TZ).strftime("%Y/%m/%d")/cycle_id
         archive_dir.mkdir(parents=True,exist_ok=True)
         try:
@@ -1126,7 +1108,10 @@ def run(manual_report=False,status_report=False):
     raw_signals=[item for item in raw_signals if item.get("symbol") not in excluded]
     basket=[item for item in basket if item.get("symbol") not in excluded]
     state["basket_entries"]={k:v for k,v in state.get("basket_entries",{}).items() if k not in excluded}
-    state["last_basket"]=basket
+    state["last_basket"]=[
+        item for item in state.get("last_basket", basket)
+        if str(item.get("symbol","")).upper() not in excluded
+    ]
 
     history=state.get("daily_signal_history",[])
     history=history if isinstance(history,list) else []
@@ -1189,8 +1174,7 @@ def run(manual_report=False,status_report=False):
         metadata={"cycle_id":cycle_id,"report_type":"automatic","created_at_tehran":datetime.now(REPORT_TZ).isoformat(),"symbols":report_symbols,"signal_count":len(signals),"signals":signals,"basket":basket,"filter_report":filter_report}
         (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         update_daily_package(archive_dir,cycle_id,"automatic",metadata,state)
-        keyboard={"inline_keyboard":[[{"text":f"✖ {entry['symbol']}","callback_data":f"s5_remove:{entry['symbol']}"}] for entry in basket]}
-        if not send_text(report_text,reply_markup=keyboard if basket else None):
+        if not send_text(report_text):
             if signals:
                 state["pending_signal_report"]=signals
                 state=save_state(state)
