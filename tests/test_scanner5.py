@@ -121,6 +121,23 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(funnel["data_errors"], 1)
         self.assertTrue(funnel["chain_valid"])
 
+    def test_missing_ticker_snapshot_does_not_reset_basket_entry_clock(self):
+        self.patch_market()
+        entered = int(time.time() * 1000) - 7 * 60 * 1000
+        state = {
+            "basket_entries": {
+                "PF_TEST": {"entered_at_ms": entered, "direction": "BUY"}
+            },
+            "last_basket": [{"symbol":"PF_TEST","entered_at_ms":entered}],
+        }
+        updated, signals, basket, funnel, _ = engine.run_engine_cycle(state, {})
+        self.assertEqual(signals, [])
+        self.assertEqual(basket, [])
+        self.assertTrue(funnel["market_data_unavailable"])
+        self.assertEqual(
+            updated["basket_entries"]["PF_TEST"]["entered_at_ms"], entered
+        )
+
     def test_first_filter_rejection_never_enters_later_filters(self):
         with patch.object(scanner, "fetch_candles", return_value=self.candles), \
              patch.object(scanner, "last_closed_cross", return_value={
