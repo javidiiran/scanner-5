@@ -184,7 +184,7 @@ class Scanner5EngineTests(unittest.TestCase):
         state = {"basket_entries":{
             "PF_TEST":{"entered_at_ms":entered,"direction":"BUY"}
         }}
-        clock = [start_ms/1000, start_ms/1000, start_ms/1000, (start_ms+2000)/1000, (start_ms+2000)/1000]
+        clock = [start_ms/1000, start_ms/1000, start_ms/1000, (start_ms+2000)/1000, (start_ms+2000)/1000, (start_ms+2000)/1000]
         with patch.object(engine.time, "time", side_effect=clock):
             _, signals, _, funnel, _ = engine.run_engine_cycle(
                 state, {"PF_TEST":{"last":"110","change24h":10.0}}
