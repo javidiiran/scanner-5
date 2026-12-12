@@ -201,23 +201,33 @@ def _refresh_six_hour_universe(state, excluded):
     return cache
 
 
-def _select_allowed_baskets(direction, metrics, excluded):
+def _select_allowed_baskets(direction, metrics, excluded, basket_exclusions=None):
+    """Select the top ten for each source/direction, honoring only scoped removals."""
+    basket_exclusions = basket_exclusions if isinstance(basket_exclusions, dict) else {}
+    mover_excluded = set(excluded) | set(
+        basket_exclusions.get("6H_MOVERS", {}).get(direction, [])
+        if isinstance(basket_exclusions.get("6H_MOVERS", {}), dict) else []
+    )
+    adx_excluded = set(excluded) | set(
+        basket_exclusions.get("6H_ADX_ER", {}).get(direction, [])
+        if isinstance(basket_exclusions.get("6H_ADX_ER", {}), dict) else []
+    )
     movers = []
     adx_er = []
     for symbol, values in metrics.items():
-        if symbol in excluded or not isinstance(values, dict):
+        if not isinstance(values, dict):
             continue
         change = _num(values.get("six_hour_change"))
         score = _num(values.get("score"))
         er = _num(values.get("er"))
         adx = _num(values.get("adx"))
-        if change is not None:
+        if symbol not in mover_excluded and change is not None:
             if direction == "BUY" and change > 0:
                 movers.append((symbol, change, values))
             elif direction == "SELL" and change < 0:
                 movers.append((symbol, change, values))
-        if (values.get("direction") == direction and score is not None
-                and er is not None and adx is not None):
+        if (symbol not in adx_excluded and values.get("direction") == direction
+                and score is not None and er is not None and adx is not None):
             adx_er.append((symbol, score, values))
     movers.sort(key=lambda x: x[1], reverse=(direction == "BUY"))
     adx_er.sort(key=lambda x: x[1], reverse=True)
@@ -252,7 +262,10 @@ def refresh_basket_snapshot(state, direction=None, cross_time_ms=None):
             or not cache.get("complete") or not isinstance(metrics, dict) or not metrics):
         return state
     excluded = set(state.get("excluded_symbols", []))
-    movers, adx_er = _select_allowed_baskets(direction, metrics, excluded)
+    basket_exclusions = state.get("basket_exclusions", {})
+    movers, adx_er = _select_allowed_baskets(
+        direction, metrics, excluded, basket_exclusions
+    )
     state["last_baskets"] = {
         "direction": direction,
         "cross_time_ms": int(cross_time_ms or 0),
@@ -638,7 +651,8 @@ def run_engine_cycle(state, tickers=None):
         return state, [], [], summary, gate_report
 
     mover_ranked, adx_er_ranked = _select_allowed_baskets(
-        direction, cache.get("metrics", {}), excluded
+        direction, cache.get("metrics", {}), excluded,
+        state.get("basket_exclusions", {}),
     )
     union = {}
     for symbol, change, values in mover_ranked:
@@ -891,8 +905,42 @@ def run_engine_cycle(state, tickers=None):
     return state, signals, basket, summary, gate_report
 
 
-def remove_from_basket(state, symbol):
+def remove_from_basket(state, symbol, basket_source=None, direction=None):
+    """Remove one member from one basket side; the next ranked member fills its slot.
+
+    basket_source is '6H_MOVERS' or '6H_ADX_ER'; direction is BUY or SELL.
+    The two-argument legacy form retains the old global-exclusion behavior.
+    """
     symbol = str(symbol).upper()
+    if basket_source in ("6H_MOVERS", "6H_ADX_ER") and direction in ("BUY", "SELL"):
+        exclusions = state.get("basket_exclusions", {})
+        if not isinstance(exclusions, dict):
+            exclusions = {}
+        source_map = exclusions.get(basket_source, {})
+        if not isinstance(source_map, dict):
+            source_map = {}
+        removed = set(source_map.get(direction, []))
+        removed.add(symbol)
+        source_map[direction] = sorted(removed)
+        exclusions[basket_source] = source_map
+        state["basket_exclusions"] = exclusions
+
+        # Rebuild the saved snapshot immediately from the complete cached ranking.
+        # The selector skips the removed member and promotes the next candidate
+        # from this exact direction; other basket sides remain untouched.
+        lifecycle = state.get("btc_scan_lifecycle", {})
+        active_direction = (
+            lifecycle.get("direction") if isinstance(lifecycle, dict) else None
+        ) or state.get("last_baskets", {}).get("direction")
+        if active_direction in ("BUY", "SELL"):
+            refresh_basket_snapshot(
+                state, active_direction,
+                (lifecycle.get("cross_time_ms") if isinstance(lifecycle, dict) else None)
+                or state.get("last_basket_cross_time_ms"),
+            )
+        return state
+
+    # Backward-compatible legacy behavior for callers not specifying a basket side.
     excluded = set(state.get("excluded_symbols", []))
     excluded.add(symbol)
     state["excluded_symbols"] = sorted(excluded)
