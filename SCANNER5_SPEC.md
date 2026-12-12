@@ -5,7 +5,8 @@
 - The signal engine is rebuilt in `scanner5_engine.py`. Legacy signal-analysis code is not called or retained in `scanner.py`.
 - Preserve the Telegram control panel, START/STOP, manual report, clear-today-signals control, state persistence, report archives, chart delivery, daily package, and 23:50 Tehran aggregate report.
 - Keep BTC (`PF_XBTUSD`) and XAUT (`PF_XAUTUSD`) as permanent report-context symbols.
-- Per-symbol remove buttons exclude that symbol persistently from future baskets. The next eligible ranked contract fills the slot.
+- A dedicated Telegram control-panel button displays the two separately ranked lists: six-hour movers (10 highest gains for BUY or 10 deepest declines for SELL) and six-hour ADX+ER (10 highest directional scores). Each displayed symbol has its own persistent remove button; automatic reports do not include basket lists or remove buttons.
+- The manual report refreshes the display-only basket snapshot from the latest completed six-hour metrics using the latest BTC Impulse cross direction. If those metrics are incomplete, the previous complete list is preserved and clearly identified as stale rather than showing a partial ranking.
 - Only one GitHub Actions workflow exists for Scanner 5. The workflow uses a shared concurrency group with `cancel-in-progress: true`, so a newly activated run cancels the previous active run rather than running a duplicate in parallel.
 
 ## Engine activation gate — BTC only
@@ -43,10 +44,10 @@ No RSI slope, SMC filter on individual altcoins, anti-contact filter, ADX/ER, Te
 ## Signal history and delivery
 - Persist exact signal time, signal price, symbol, direction, BTC cross time, basket-entry time, and filter evidence.
 - Dedupe a signal to one emission per symbol, direction, basket entry, BTC cross, and engine version.
-- Automatic reports show the union of both six-hour allowed baskets, each symbol's source basket(s), six-hour return, ADX, ER, ADX×abs(ER) score, weekly/daily/hourly context, 1h RSI, Technical Rating on 5m/15m/30m/1h/4h/1d, and Impulse MACD direction on those six timeframes. Rating uses green/red/neutral circles; MACD uses BUY/SELL/N/A text.
+- Automatic reports show BTC/XAUT context and confirmed signals; they no longer print the basket lists or attach per-symbol removal buttons. The dedicated “SHOW BASKETS” control sends each ranked list with its metrics and an individual removal button.
 - Automatic signal reports remain separate from manual reports.
 - Manual report shows today's Tehran-time signal history, original entry price/time, current price, movement in signal direction, and the real last-completed-cycle four-stage funnel table.
-- Telegram remove buttons on basket reports persistently exclude a selected symbol.
+- The dedicated basket view's per-symbol Telegram remove buttons persistently exclude a selected symbol.
 - The daily aggregate report runs at 23:50 Asia/Tehran and is marked delivered only after successful Telegram delivery.
 - The CLEAR TODAY control removes only signals from the current Tehran calendar day and today's pending alert payload; older days, permanent symbol exclusions, emitted-signal dedupe keys, engine state and archived daily packages remain intact.
 
