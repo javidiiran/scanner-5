@@ -34,7 +34,8 @@ class Scanner5EngineTests(unittest.TestCase):
                 "time": int(time.time() * 1000) - 2 * 60 * 60 * 1000,
                 "index": len(self.candles) - 1,
             }),
-            patch.object(scanner, "latest_confirmed_smc_box", return_value={"bias": 1}),
+            patch.object(engine, "_btc_smc_confirmation", return_value={"bias": 1, "box_low": 99.0, "box_high": 100.0}),
+            patch.object(scanner, "send_text", return_value=True),
             patch.object(scanner, "get_instruments", return_value=[
                 "PF_XBTUSD", "PF_XAUTUSD", "PF_TEST",
             ]),
@@ -65,37 +66,79 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertFalse(engine._pivot_pattern([4, 3, 2, 1], "SELL"))
         self.assertFalse(engine._pivot_pattern([1, 2, 3], "BUY"))
 
-    def test_btc_gate_requires_fresh_cross_and_aligned_smc(self):
+    def test_btc_gate_waits_for_smc_then_starts_and_ends_own_five_hour_window(self):
         now_ms = int(time.time() * 1000)
-        fresh_cross = {
-            "direction":"BUY",
-            "time":now_ms - 6 * 60 * 60 * 1000 + 60_000,
-            "index":len(self.candles)-1,
+        cross = {
+            "direction": "BUY",
+            "time": now_ms - 2 * 60 * 60 * 1000,
+            "index": len(self.candles)-1,
         }
-        with patch.object(scanner, "fetch_candles", return_value=self.candles), \
-             patch.object(scanner, "last_closed_cross", return_value=fresh_cross), \
-             patch.object(scanner, "latest_confirmed_smc_box", return_value={"bias":1}):
-            gate, report = engine._btc_gate()
-        self.assertIsNotNone(gate)
-        self.assertTrue(report["active"])
+        state = {}
+        with patch.object(engine.time, "time", return_value=now_ms / 1000), \
+             patch.object(scanner, "fetch_candles", return_value=self.candles), \
+             patch.object(scanner, "last_closed_cross", return_value=cross), \
+             patch.object(engine, "_btc_smc_confirmation", return_value=None), \
+             patch.object(scanner, "send_text", return_value=True) as send:
+            gate, report = engine._btc_gate(state)
+            self.assertIsNone(gate)
+            self.assertFalse(report["active"])
+            self.assertEqual(state["btc_scan_lifecycle"]["status"], "pending")
+            send.assert_not_called()
 
-        with patch.object(scanner, "fetch_candles", return_value=self.candles), \
-             patch.object(scanner, "last_closed_cross", return_value=fresh_cross), \
-             patch.object(scanner, "latest_confirmed_smc_box", return_value={"bias":-1}):
-            gate, report = engine._btc_gate()
-        self.assertIsNone(gate)
-        self.assertFalse(report["active"])
-
-        expired_cross = {
-            "direction":"BUY",
-            "time":now_ms - 6 * 60 * 60 * 1000 - 60_000,
-            "index":len(self.candles)-1,
+        aligned_breakout = {
+            "bias": 1, "box_low": 99.0, "box_high": 100.0,
+            "breakout_candle_time": now_ms,
         }
-        with patch.object(scanner, "fetch_candles", return_value=self.candles), \
-             patch.object(scanner, "last_closed_cross", return_value=expired_cross):
-            gate, report = engine._btc_gate()
-        self.assertIsNone(gate)
-        self.assertIn("outside", report["reason"])
+        with patch.object(engine.time, "time", return_value=now_ms / 1000), \
+             patch.object(scanner, "fetch_candles", return_value=self.candles), \
+             patch.object(scanner, "last_closed_cross", return_value=cross), \
+             patch.object(engine, "_btc_smc_confirmation", return_value=aligned_breakout), \
+             patch.object(scanner, "send_text", return_value=True) as send:
+            gate, report = engine._btc_gate(state)
+            self.assertTrue(gate)
+            self.assertTrue(report["active"])
+            self.assertEqual(gate["scan_started_ms"], now_ms)
+            self.assertEqual(gate["scan_ends_ms"], now_ms + engine.BTC_WINDOW_MS)
+            self.assertIn("BITCOIN", send.call_args.args[0])
+            self.assertIn("BUY", send.call_args.args[0])
+
+        with patch.object(engine.time, "time", return_value=(now_ms + engine.BTC_WINDOW_MS) / 1000), \
+             patch.object(scanner, "send_text", return_value=True) as send:
+            gate, report = engine._btc_gate(state)
+            self.assertIsNone(gate)
+            self.assertFalse(report["active"])
+            self.assertEqual(state["btc_scan_lifecycle"]["status"], "ended")
+            self.assertIn("BITCOIN", send.call_args.args[0])
+            self.assertIn("ENDED", send.call_args.args[0])
+
+    def test_btc_cross_confirmation_expires_after_five_hours_without_start(self):
+        now_ms = int(time.time() * 1000)
+        cross = {
+            "direction": "SELL",
+            "time": now_ms - 60 * 60 * 1000,
+            "index": len(self.candles)-1,
+        }
+        state = {}
+        with patch.object(engine.time, "time", return_value=now_ms / 1000), \
+             patch.object(scanner, "fetch_candles", return_value=self.candles), \
+             patch.object(scanner, "last_closed_cross", return_value=cross), \
+             patch.object(engine, "_btc_smc_confirmation", return_value=None), \
+             patch.object(scanner, "send_text", return_value=True):
+            gate, _ = engine._btc_gate(state)
+            self.assertIsNone(gate)
+            self.assertEqual(state["btc_scan_lifecycle"]["status"], "pending")
+
+        expired_now = now_ms + 5 * 60 * 60 * 1000
+        with patch.object(engine.time, "time", return_value=expired_now / 1000), \
+             patch.object(scanner, "fetch_candles", return_value=self.candles), \
+             patch.object(scanner, "last_closed_cross", return_value=cross), \
+             patch.object(engine, "_btc_smc_confirmation", return_value={"bias": -1}), \
+             patch.object(scanner, "send_text", return_value=True) as send:
+            gate, report = engine._btc_gate(state)
+            self.assertIsNone(gate)
+            self.assertEqual(state["btc_scan_lifecycle"]["status"], "expired")
+            self.assertIn("deadline", report["reason"])
+            send.assert_not_called()
 
     def test_six_hour_candle_aggregation_uses_only_complete_utc_bars(self):
         base = 1_800_000_000_000
@@ -326,7 +369,8 @@ class Scanner5EngineTests(unittest.TestCase):
                  "direction":"BUY","time":int(time.time()*1000)-2*60*60*1000,
                  "index":len(self.candles)-1
              }), \
-             patch.object(scanner, "latest_confirmed_smc_box", return_value={"bias":1}), \
+             patch.object(engine, "_btc_smc_confirmation", return_value={"bias":1,"box_low":99,"box_high":100}), \
+             patch.object(scanner, "send_text", return_value=True), \
              patch.object(scanner, "get_instruments", return_value=["PF_XBTUSD","PF_XAUTUSD","PF_TEST"]), \
              patch.object(engine, "_refresh_six_hour_universe", return_value={
                  "complete":True,"bucket_start_ms":1,"failed":[],
