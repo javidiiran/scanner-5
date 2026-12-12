@@ -1,6 +1,6 @@
 {
   "date_tehran": "2026-12-12",
-  "updated_at_tehran": "2026-12-12T16:43:48.378Z",
+  "updated_at_tehran": "2026-12-12T20:14:50.724112+03:30",
   "signal_count": 33,
   "signals": [
     {
@@ -77,7 +77,7 @@
       "symbol": "FF_XBTUSD_261225",
       "direction": "SELL",
       "signal_time_ms": 1797022814732,
-      "signal_price": 46419,
+      "signal_price": 46419.0,
       "cross_time_ms": 1797019200000,
       "age": 0,
       "cross_source": "symbol",
@@ -672,7 +672,7 @@
       "symbol": "PF_AAPLXUSD",
       "direction": "BUY",
       "signal_time_ms": 1797059408857,
-      "signal_price": 340,
+      "signal_price": 340.0,
       "cross_time_ms": 1797040800000,
       "age": 4,
       "cross_source": "symbol",
@@ -1057,7 +1057,7 @@
       "symbol": "PF_BONKUSD",
       "direction": "BUY",
       "signal_time_ms": 1797087617780,
-      "signal_price": 0.000001901,
+      "signal_price": 1.901e-06,
       "cross_time_ms": 1797084000000,
       "age": 0,
       "cross_source": "symbol",
@@ -1532,6 +1532,17 @@
       "charts": [
         "20261212T201118_658146-2519/charts/PF_XAUTUSD.png",
         "20261212T201118_658146-2519/charts/PF_XBTUSD.png"
+      ]
+    },
+    {
+      "cycle_id": "20261212T201439_872821-2529",
+      "report_type": "automatic",
+      "created_at_tehran": "2026-12-12T20:14:50.723320+03:30",
+      "report_file": "20261212T201439_872821-2529/automatic-report.txt",
+      "metadata_file": "20261212T201439_872821-2529/metadata.json",
+      "charts": [
+        "20261212T201439_872821-2529/charts/PF_XAUTUSD.png",
+        "20261212T201439_872821-2529/charts/PF_XBTUSD.png"
       ]
     }
   ]
