@@ -678,6 +678,53 @@ class Scanner5BasketSnapshotTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in state["last_baskets"]["movers"]], ["PF_B"])
         self.assertEqual([x["symbol"] for x in state["last_baskets"]["adx_er"]], ["PF_B"])
 
+    def test_removing_member_refills_only_same_basket_direction(self):
+        metrics = {}
+        for i in range(1, 13):
+            metrics[f"PF_UP{i:02d}"] = {
+                "six_hour_change": float(i), "adx": 30.0,
+                "plus_di": 20.0, "minus_di": 5.0,
+                "er": 0.5, "score": float(i), "direction": "BUY",
+            }
+            metrics[f"PF_DOWN{i:02d}"] = {
+                "six_hour_change": -float(i), "adx": 30.0,
+                "plus_di": 5.0, "minus_di": 20.0,
+                "er": -0.5, "score": float(i), "direction": "SELL",
+            }
+        state = {
+            "btc_scan_lifecycle": {"direction": "BUY", "cross_time_ms": 123},
+            "six_hour_universe_cache": {
+                "complete": True, "bucket_start_ms": 600000, "metrics": metrics,
+            },
+        }
+        engine.refresh_basket_snapshot(state)
+        before_movers = [x["symbol"] for x in state["last_baskets"]["movers"]]
+        before_adx = [x["symbol"] for x in state["last_baskets"]["adx_er"]]
+        self.assertEqual(len(before_movers), 10)
+        self.assertEqual(len(before_adx), 10)
+        removed = before_movers[0]
+
+        engine.remove_from_basket(state, removed, "6H_MOVERS", "BUY")
+
+        after_movers = [x["symbol"] for x in state["last_baskets"]["movers"]]
+        after_adx = [x["symbol"] for x in state["last_baskets"]["adx_er"]]
+        self.assertEqual(len(after_movers), 10)
+        self.assertNotIn(removed, after_movers)
+        self.assertEqual(after_movers[-1], "PF_UP02")
+        self.assertEqual(after_adx, before_adx)
+        self.assertEqual(
+            [x[0] for x in engine._select_allowed_baskets(
+                "BUY", metrics, set(), state["basket_exclusions"]
+            )[0]],
+            after_movers,
+        )
+        self.assertEqual(
+            [x[0] for x in engine._select_allowed_baskets(
+                "SELL", metrics, set(), state["basket_exclusions"]
+            )[0]],
+            [f"PF_DOWN{i:02d}" for i in range(12, 2, -1)],
+        )
+
     def test_automatic_report_no_longer_contains_basket_lists(self):
         with patch.object(scanner, "context_text", return_value="market status"), \
              patch.object(scanner, "report_indicator_lines", return_value=[]):
