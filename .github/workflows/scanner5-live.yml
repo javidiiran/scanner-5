@@ -77,7 +77,7 @@ jobs:
                   "direction":"BUY", "time":int(time.time()*1000)-2*3600000,
                   "index":len(cs)-1
               }
-              engine._btc_smc_confirmation = lambda cs, direction: {"bias":1,"box_low":99.0,"box_high":100.0}
+              engine._btc_smc_confirmation = lambda cs, direction, cross_confirmed_ms=None: {"bias":1,"box_low":99.0,"box_high":100.0,"confirmation_type":"preexisting_aligned_box"}
               scanner.send_text = lambda message: True
               scanner.get_instruments = lambda: ["PF_XBTUSD", "PF_XAUTUSD", "PF_TEST"]
               scanner.get_tickers = lambda symbol=None: {"PF_TEST":{"last":"110","lastTime":"2026-12-12T16:00:00.000Z"}}
