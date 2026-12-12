@@ -938,41 +938,76 @@ def build_message(signals,state,tickers,manual=False,btc_context=None,basket=Non
     return "\n".join(lines)
 
 def update_daily_package(archive_dir,cycle_id,report_type,metadata,state):
-    """Maintain one date-scoped analysis package alongside raw reports and charts."""
+    """Atomically merge reports and signals into the date-scoped archive package."""
     day_dir=archive_dir.parent
     package_path=day_dir/"daily-package.json"
-    try:
-        package=json.loads(package_path.read_text(encoding="utf-8"))
-        if not isinstance(package,dict):package={}
-    except Exception:
-        package={}
     day=day_dir.parent.parent.name+day_dir.parent.name+day_dir.name
-    day_signals=[]
-    for item in state.get("daily_signal_history",[]):
-        try:
-            dt=datetime.fromtimestamp(int(item["signal_time_ms"])/1000,tz=timezone.utc).astimezone(REPORT_TZ)
-            if dt.strftime("%Y%m%d")==day:day_signals.append(item)
-        except Exception:
-            continue
-    day_signals.sort(key=lambda x:int(x.get("signal_time_ms",0)))
-    reports=package.get("reports",[])
-    if not isinstance(reports,list):reports=[]
-    relative_dir=archive_dir.relative_to(day_dir).as_posix()
     report_name="manual-report.txt" if report_type=="manual" else "automatic-report.txt"
-    entry={"cycle_id":cycle_id,"report_type":report_type,
-           "created_at_tehran":metadata.get("created_at_tehran"),
-           "report_file":relative_dir+"/"+report_name,
-           "metadata_file":relative_dir+"/metadata.json",
-           "charts":[relative_dir+"/charts/"+p.name for p in sorted((archive_dir/"charts").glob("*.png"))]}
-    reports=[x for x in reports if x.get("cycle_id")!=cycle_id]
-    reports.append(entry)
-    reports.sort(key=lambda x:str(x.get("created_at_tehran","")))
-    package={"date_tehran":day[:4]+"-"+day[4:6]+"-"+day[6:8],
-             "updated_at_tehran":datetime.now(REPORT_TZ).isoformat(),
-             "signal_count":len(day_signals),"signals":day_signals,"reports":reports}
-    tmp=package_path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(package,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
-    tmp.replace(package_path)
+
+    # Manual and automatic report subprocesses can finish concurrently. Use the
+    # shared state lock and merge existing package content instead of replacing it.
+    with _state_lock():
+        try:
+            package=json.loads(package_path.read_text(encoding="utf-8"))
+            if not isinstance(package,dict):
+                package={}
+        except Exception:
+            package={}
+
+        signals_by_key={}
+        existing_signals=package.get("signals",[])
+        if isinstance(existing_signals,list):
+            for item in existing_signals:
+                if isinstance(item,dict):
+                    key=(item.get("signal_time_ms"),item.get("symbol"),item.get("direction"),item.get("signal_price"))
+                    signals_by_key[key]=item
+        history=state.get("daily_signal_history",[])
+        if isinstance(history,list):
+            for item in history:
+                try:
+                    dt=datetime.fromtimestamp(int(item["signal_time_ms"])/1000,tz=timezone.utc).astimezone(REPORT_TZ)
+                    if dt.strftime("%Y%m%d")==day:
+                        key=(item.get("signal_time_ms"),item.get("symbol"),item.get("direction"),item.get("signal_price"))
+                        signals_by_key[key]=item
+                except Exception:
+                    continue
+        day_signals=sorted(
+            signals_by_key.values(),
+            key=lambda item:int(item.get("signal_time_ms",0) or 0)
+        )
+
+        reports=package.get("reports",[])
+        if not isinstance(reports,list):
+            reports=[]
+        relative_dir=archive_dir.relative_to(day_dir).as_posix()
+        entry={
+            "cycle_id":cycle_id,
+            "report_type":report_type,
+            "created_at_tehran":metadata.get("created_at_tehran"),
+            "report_file":relative_dir+"/"+report_name,
+            "metadata_file":relative_dir+"/metadata.json",
+            "charts":[relative_dir+"/charts/"+p.name for p in sorted((archive_dir/"charts").glob("*.png"))],
+        }
+        reports_by_id={
+            str(item.get("cycle_id")):item
+            for item in reports if isinstance(item,dict) and item.get("cycle_id")
+        }
+        reports_by_id[cycle_id]=entry
+        merged_reports=sorted(
+            reports_by_id.values(),
+            key=lambda item:str(item.get("created_at_tehran",""))
+        )
+        package={
+            "date_tehran":day[:4]+"-"+day[4:6]+"-"+day[6:8],
+            "updated_at_tehran":datetime.now(REPORT_TZ).isoformat(),
+            "signal_count":len(day_signals),
+            "signals":day_signals,
+            "reports":merged_reports,
+        }
+        tmp=package_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(package,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+        tmp.replace(package_path)
+
 def run(manual_report=False,status_report=False):
     state=load_state()
     try:tickers=get_tickers()
