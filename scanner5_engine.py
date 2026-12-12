@@ -49,9 +49,8 @@ def _daily_change(symbol, ticker):
     value = _ticker_24h_change(ticker, current)
     if value is not None:
         return value
-    candles = sc.fetch_candles(symbol, "1h")
-    if len(candles) >= 25 and candles[-25].close > 0:
-        return (candles[-1].close / candles[-25].close - 1.0) * 100.0
+    # The Futures ticker contract supplies change24h/open24h. Do not fan out
+    # one candle request per market when the shared ticker snapshot is missing.
     return None
 
 
@@ -232,7 +231,14 @@ def run_engine_cycle(state, tickers=None):
     state["last_basket_direction"] = direction
 
     counts = {name: {"entered": 0, "passed": 0, "rejected": 0} for name in STAGES}
-    current = list(results.keys())
+    emitted_keys = set(state.get("emitted_cross_keys", []))
+    cross_time_ms = int(gate["cross"]["time"])
+    current = [
+        symbol for symbol, item in results.items()
+        if f"{symbol}|{direction}|{item['basket_entered_at_ms']}|{cross_time_ms}|{ENGINE_VERSION}" not in emitted_keys
+    ]
+    already_signaled = len(results) - len(current)
+    stage_data_errors = 0
 
     # Stage 1: the asset's own 1h regular MACD direction.
     next_symbols = []
@@ -246,6 +252,8 @@ def run_engine_cycle(state, tickers=None):
         except Exception as exc:
             actual = None
             error = str(exc)
+        if error:
+            stage_data_errors += 1
         passed = actual == direction
         _stage_record(item, "macd_1h", passed, observed=actual, error=error)
         if passed:
@@ -269,6 +277,8 @@ def run_engine_cycle(state, tickers=None):
             pattern = False
             last_four = []
             error = str(exc)
+        if error:
+            stage_data_errors += 1
         _stage_record(item, "sqzmom_15m", pattern, last_four=last_four, error=error)
         if pattern:
             counts["sqzmom_15m"]["passed"] += 1
@@ -290,6 +300,8 @@ def run_engine_cycle(state, tickers=None):
         except Exception as exc:
             slope = 0
             error = str(exc)
+        if error:
+            stage_data_errors += 1
         passed = slope == expected
         _stage_record(item, "impulse_signal_slope_5m", passed, slope=slope, error=error)
         if passed:
@@ -317,6 +329,8 @@ def run_engine_cycle(state, tickers=None):
             pattern = False
             last_four = []
             error = str(exc)
+        if error:
+            stage_data_errors += 1
         within_window = elapsed < FINAL_WINDOW_MS
         passed = within_window and pattern
         _stage_record(item, "impulse_pivot_1m", passed,
@@ -352,7 +366,7 @@ def run_engine_cycle(state, tickers=None):
         "final_pass": counts["impulse_pivot_1m"]["passed"],
         "confirmed_signals": len(signals), "chain_valid": chain_valid,
         "chain_checks": {
-            "basket_to_macd": counts["macd_1h"]["entered"] == len(basket),
+            "basket_to_macd": counts["macd_1h"]["entered"] + already_signaled == len(basket),
             "macd_to_sqzmom": counts["macd_1h"]["passed"] == counts["sqzmom_15m"]["entered"],
             "sqzmom_to_impulse5m": counts["sqzmom_15m"]["passed"] == counts["impulse_signal_slope_5m"]["entered"],
             "impulse5m_to_impulse1m": counts["impulse_signal_slope_5m"]["passed"] == counts["impulse_pivot_1m"]["entered"],
@@ -364,8 +378,8 @@ def run_engine_cycle(state, tickers=None):
     }
     summary["chain_valid"] = all(summary["chain_checks"].values())
     state["last_filter_report"] = summary
-    state["last_symbols_scanned"] = len(basket)
-    state["last_data_errors"] = len(ranking_errors)
+    state["last_symbols_scanned"] = counts["macd_1h"]["entered"]
+    state["last_data_errors"] = len(ranking_errors) + stage_data_errors
     state["last_signals_count"] = len(signals)
     state["last_cycle_at_ms"] = now_ms
     state["last_basket"] = basket
