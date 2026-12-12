@@ -1464,7 +1464,7 @@
       "PF_BCHUSD|BUY|1797001200000",
       "PF_TIAUSD|SELL|1797026400000|scanner5-dual-smc-v4"
     ],
-    "last_cycle_at_ms": 1797098085418,
+    "last_cycle_at_ms": 1797098143427,
     "last_symbols_scanned": 0,
     "last_signals_count": 0,
     "last_data_errors": 0,
@@ -1472,9 +1472,8 @@
       "report_version": "scanner5-four-stage-v1",
       "gate": {
         "active": false,
-        "reason": "BTC SMC confirmation deadline expired",
-        "direction": "BUY",
-        "elapsed_ms": 89685062
+        "reason": "BTC cross already processed",
+        "direction": "BUY"
       },
       "basket_size": 0,
       "funnel": {
