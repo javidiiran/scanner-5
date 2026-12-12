@@ -91,7 +91,25 @@ class TelegramControl:
         if str((message.get("chat") or {}).get("id"))!=self.chat:
             return
         action=callback.get("data","")
-        if action=="s5_start":
+        if action.startswith("s5_remove:"):
+            symbol=action.split(":",1)[1].strip().upper()
+            if symbol:
+                try:
+                    data=json.loads(STATE.read_text())
+                    if not isinstance(data,dict):data={}
+                except Exception:
+                    data={}
+                state=data.get(KEY,{})
+                if not isinstance(state,dict):state={}
+                from scanner5_engine import remove_from_basket
+                state=remove_from_basket(state,symbol)
+                data[KEY]=state
+                tmp=STATE.with_suffix(".tmp")
+                tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n")
+                tmp.replace(STATE)
+                self.state_dirty.set()
+                self.api("sendMessage",{"chat_id":self.chat,"text":f"{symbol} removed from the Scanner 5 basket; it will remain excluded until re-enabled in state."})
+        elif action=="s5_start":
             was_enabled=self.enabled
             self.enabled=True
             write_control({"scan_enabled":True})
