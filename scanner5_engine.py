@@ -224,6 +224,48 @@ def _select_allowed_baskets(direction, metrics, excluded):
     return movers[:BASKET_SIZE], adx_er[:BASKET_SIZE]
 
 
+def _basket_rows(ranked, source, direction):
+    rows = []
+    for rank, item in enumerate(ranked, 1):
+        symbol, _, values = item
+        rows.append({
+            "rank": rank, "symbol": symbol, "direction": direction,
+            "six_hour_change": values.get("six_hour_change"),
+            "adx": values.get("adx"), "plus_di": values.get("plus_di"),
+            "minus_di": values.get("minus_di"), "er": values.get("er"),
+            "adx_er_score": values.get("score"),
+            "basket_source": source,
+        })
+    return rows
+
+
+def refresh_basket_snapshot(state, direction=None, cross_time_ms=None):
+    """Refresh display-only basket lists from the last completed six-hour cache."""
+    state = state if isinstance(state, dict) else {}
+    lifecycle = state.get("btc_scan_lifecycle")
+    lifecycle = lifecycle if isinstance(lifecycle, dict) else {}
+    direction = direction or lifecycle.get("direction") or state.get("last_basket_direction")
+    cross_time_ms = cross_time_ms or lifecycle.get("cross_time_ms") or state.get("last_basket_cross_time_ms")
+    cache = state.get("six_hour_universe_cache")
+    metrics = cache.get("metrics", {}) if isinstance(cache, dict) else {}
+    if direction not in ("BUY", "SELL") or not isinstance(metrics, dict) or not metrics:
+        return state
+    excluded = set(state.get("excluded_symbols", []))
+    movers, adx_er = _select_allowed_baskets(direction, metrics, excluded)
+    state["last_baskets"] = {
+        "direction": direction,
+        "cross_time_ms": int(cross_time_ms or 0),
+        "snapshot_at_ms": int(time.time() * 1000),
+        "metrics_bucket_start_ms": int(cache.get("bucket_start_ms", 0) or 0),
+        "movers": _basket_rows(movers, "6H_MOVERS", direction),
+        "adx_er": _basket_rows(adx_er, "6H_ADX_ER", direction),
+    }
+    state["last_basket_direction"] = direction
+    if cross_time_ms:
+        state["last_basket_cross_time_ms"] = int(cross_time_ms)
+    return state
+
+
 def _new_cycle_result(symbol, metrics, entered_at_ms, direction, sources):
     return {
         "symbol": symbol, "direction": direction,
@@ -561,8 +603,6 @@ def run_engine_cycle(state, tickers=None):
             "final_pass": 0, "confirmed_signals": 0, "chain_valid": True,
         }
         state["last_filter_report"] = summary
-        state["last_basket"] = []
-        state["basket_entries"] = {}
         state["last_data_errors"] = 0
         state["last_symbols_scanned"] = 0
         state["last_signals_count"] = 0
@@ -591,7 +631,6 @@ def run_engine_cycle(state, tickers=None):
             "market_data_refreshing": True,
         }
         state["last_filter_report"] = summary
-        state["last_basket"] = []
         state["last_data_errors"] = int(cache.get("last_batch_errors", 0) or 0)
         state["last_symbols_scanned"] = 0
         state["last_signals_count"] = 0
@@ -650,6 +689,8 @@ def run_engine_cycle(state, tickers=None):
     state["last_basket"] = basket
     state["last_basket_at_ms"] = basket_now_ms
     state["last_basket_direction"] = direction
+    state["last_basket_cross_time_ms"] = cross_time_ms
+    refresh_basket_snapshot(state, direction, cross_time_ms)
     counts = {name: {"entered": 0, "passed": 0, "rejected": 0} for name in STAGES}
     emitted_keys = set(state.get("emitted_cross_keys", []))
     cross_time_ms = int(gate["cross"]["time"])
@@ -864,4 +905,12 @@ def remove_from_basket(state, symbol):
         state["basket_entries"] = entries
     state["last_basket"] = [x for x in state.get("last_basket", [])
                             if str(x.get("symbol", "")).upper() != symbol]
+    baskets = state.get("last_baskets")
+    if isinstance(baskets, dict):
+        for key in ("movers", "adx_er"):
+            baskets[key] = [
+                x for x in baskets.get(key, [])
+                if str(x.get("symbol", "")).upper() != symbol
+            ]
+        state["last_baskets"] = baskets
     return state
