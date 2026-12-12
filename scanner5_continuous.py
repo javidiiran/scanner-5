@@ -63,7 +63,8 @@ class TelegramControl:
             [{"text":"▶ START SCAN","callback_data":"s5_start"},
              {"text":"■ STOP SCAN","callback_data":"s5_stop"}],
             [{"text":"📋 MANUAL DAILY REPORT","callback_data":"s5_manual"}],
-            [{"text":"🧺 SHOW BASKETS","callback_data":"s5_baskets"}],
+            [{"text":"📈 SHOW 6H MOVERS","callback_data":"s5_movers"}],
+            [{"text":"📊 SHOW 6H ADX+ER","callback_data":"s5_adxer"}],
             [{"text":"🗑 CLEAR TODAY SIGNALS","callback_data":"s5_clear"}]
         ]}
         self.api("sendMessage",{"chat_id":self.chat,
@@ -158,7 +159,7 @@ class TelegramControl:
         elif action=="s5_manual":
             self.manual.set()
             self.api("sendMessage",{"chat_id":self.chat,"text":"Manual daily report queued; it runs independently of the market scan."})
-        elif action=="s5_baskets":
+        elif action in ("s5_baskets","s5_movers","s5_adxer"):
             from scanner import read_state_document
             document=read_state_document()
             state=document.get(KEY,{}) if isinstance(document,dict) else {}
@@ -173,9 +174,15 @@ class TelegramControl:
                 cross_text="نامشخص"
                 if cross_ms:
                     cross_text=datetime.fromtimestamp(cross_ms/1000,tz=timezone.utc).astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
-                groups=(
+                all_groups=(
                     ("movers","سبد رشد/افت شش‌ساعته","مرتب‌سازی: بیشترین رشد برای BUY یا بیشترین افت برای SELL"),
                     ("adx_er","سبد ADX+ER شش‌ساعته","مرتب‌سازی: امتیاز ADX × |ER| از بیشترین به کمترین"),
+                )
+                groups=(
+                    tuple(group for group in all_groups
+                          if (action=="s5_movers" and group[0]=="movers")
+                          or (action=="s5_adxer" and group[0]=="adx_er"))
+                    if action!="s5_baskets" else all_groups
                 )
                 for key,title,sort_note in groups:
                     rows=snapshot.get(key,[])
