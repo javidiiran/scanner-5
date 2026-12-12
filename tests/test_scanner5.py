@@ -701,5 +701,26 @@ class Scanner5BasketSnapshotTests(unittest.TestCase):
         self.assertIn("جهت آخرین تقاطع بیت‌کوین و مبنای سبدها: SELL", report)
 
 
+    def test_mover_basket_fills_ten_valid_assets_in_btc_direction(self):
+        metrics = {}
+        for i in range(1, 13):
+            metrics[f"PF_UP{i:02d}"] = {"six_hour_change": float(i), "score": None}
+            metrics[f"PF_DOWN{i:02d}"] = {"six_hour_change": -float(i), "score": None}
+        metrics["PF_NO_DATA"] = {"six_hour_change": None}
+        metrics["PF_NONFINITE"] = {"six_hour_change": float("nan")}
+
+        buy, _ = engine._select_allowed_baskets("BUY", metrics, set())
+        sell, _ = engine._select_allowed_baskets("SELL", metrics, set())
+
+        self.assertEqual(len(buy), 10)
+        self.assertEqual([x[0] for x in buy],
+                         [f"PF_UP{i:02d}" for i in range(12, 2, -1)])
+        self.assertEqual(len(sell), 10)
+        self.assertEqual([x[0] for x in sell],
+                         [f"PF_DOWN{i:02d}" for i in range(12, 2, -1)])
+        self.assertNotIn("PF_NO_DATA", [x[0] for x in buy + sell])
+        self.assertNotIn("PF_NONFINITE", [x[0] for x in buy + sell])
+
+
 if __name__ == "__main__":
     unittest.main()
