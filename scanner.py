@@ -934,8 +934,11 @@ def build_message(signals,state,tickers,manual=False,basket=None):
         if isinstance(fr,dict) and fr.get("report_version") == "scanner5-four-stage-v1":
             gate=fr.get("gate",{})
             lines.append("دروازه BTC: "+("فعال" if gate.get("active") else str(gate.get("reason","نامشخص"))))
-            if fr.get("market_data_unavailable"):
-                lines.append("داده تیکر بازار در دسترس نبود؛ زمان ورود ارزهای قبلی به سبد حفظ شد.")
+            if fr.get("market_data_refreshing"):
+                lines.append(
+                    f"داده‌های شش‌ساعته در حال تکمیل است؛ باقی‌مانده: {fr.get('six_hour_pending',0)} ارز؛ "
+                    f"ناموفق پس از تلاش مجدد: {fr.get('six_hour_failed',0)}."
+                )
             funnel=fr.get("funnel")
             labels=(
                 ("macd_1h","۱) هم‌جهتی MACD یک‌ساعته خود ارز"),
