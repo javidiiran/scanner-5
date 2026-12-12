@@ -181,6 +181,7 @@ def save_state(candidate):
                     continue
             merged["daily_signal_history"]=list(latest.get("daily_signal_history",[]))+new_after_clear
             merged["daily_history_clear_at_ms"]=latest_clear
+            merged.pop("pending_signal_report",None)
 
         merged["emitted_cross_keys"]=list(dict.fromkeys(
             list(latest.get("emitted_cross_keys",[]))+list(candidate.get("emitted_cross_keys",[]))
