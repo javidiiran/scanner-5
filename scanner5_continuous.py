@@ -63,6 +63,7 @@ class TelegramControl:
             [{"text":"▶ START SCAN","callback_data":"s5_start"},
              {"text":"■ STOP SCAN","callback_data":"s5_stop"}],
             [{"text":"📋 MANUAL DAILY REPORT","callback_data":"s5_manual"}],
+            [{"text":"🧺 SHOW BASKETS","callback_data":"s5_baskets"}],
             [{"text":"🗑 CLEAR TODAY SIGNALS","callback_data":"s5_clear"}]
         ]}
         self.api("sendMessage",{"chat_id":self.chat,
@@ -144,6 +145,55 @@ class TelegramControl:
         elif action=="s5_manual":
             self.manual.set()
             self.api("sendMessage",{"chat_id":self.chat,"text":"Manual daily report queued; it runs independently of the market scan."})
+        elif action=="s5_baskets":
+            from scanner import read_state_document
+            document=read_state_document()
+            state=document.get(KEY,{}) if isinstance(document,dict) else {}
+            snapshot=state.get("last_baskets",{}) if isinstance(state,dict) else {}
+            if not isinstance(snapshot,dict) or not snapshot:
+                self.api("sendMessage",{"chat_id":self.chat,"text":"هنوز snapshot معتبری از دو سبد برای نمایش ثبت نشده است."})
+            else:
+                direction=snapshot.get("direction","نامشخص")
+                cross_ms=int(snapshot.get("cross_time_ms",0) or 0)
+                cross_text="نامشخص"
+                if cross_ms:
+                    cross_text=datetime.fromtimestamp(cross_ms/1000,tz=timezone.utc).astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
+                groups=(
+                    ("movers","سبد رشد/افت شش‌ساعته","مرتب‌سازی: بیشترین رشد برای BUY یا بیشترین افت برای SELL"),
+                    ("adx_er","سبد ADX+ER شش‌ساعته","مرتب‌سازی: امتیاز ADX × |ER| از بیشترین به کمترین"),
+                )
+                for key,title,sort_note in groups:
+                    rows=snapshot.get(key,[])
+                    rows=rows if isinstance(rows,list) else []
+                    lines=[
+                        f"{title} | جهت BTC: {direction}",
+                        f"زمان تقاطع مبنا: {cross_text} تهران",
+                        sort_note,
+                        f"تعداد: {len(rows)}",
+                    ]
+                    keyboard=[]
+                    for row in rows:
+                        symbol=str(row.get("symbol","N/A")).upper()
+                        change=row.get("six_hour_change")
+                        adx=row.get("adx")
+                        er=row.get("er")
+                        score=row.get("adx_er_score")
+                        pdi=row.get("plus_di")
+                        mdi=row.get("minus_di")
+                        change_text=f"{float(change):+.2f}%" if change is not None else "N/A"
+                        adx_text=f"{float(adx):.1f}" if adx is not None else "N/A"
+                        er_text=f"{float(er):+.3f}" if er is not None else "N/A"
+                        score_text=f"{float(score):.2f}" if score is not None else "N/A"
+                        di_text=f"{float(pdi):.1f}/{float(mdi):.1f}" if pdi is not None and mdi is not None else "N/A"
+                        rank=int(row.get("rank",len(lines)-4) or 0)
+                        lines.append(f"{rank}. {symbol} | تغییر ۶ساعته {change_text} | ADX {adx_text} | ER {er_text} | امتیاز {score_text} | +DI/-DI {di_text}")
+                        keyboard.append([{"text":f"✖ حذف {symbol}","callback_data":f"s5_remove:{symbol}"}])
+                    if not rows:
+                        lines.append("در این سبد ارزی واجد شرایط وجود ندارد.")
+                    payload={"chat_id":self.chat,"text":"\n".join(lines)}
+                    if keyboard:
+                        payload["reply_markup"]=json.dumps({"inline_keyboard":keyboard},ensure_ascii=False)
+                    self.api("sendMessage",payload)
         elif action=="s5_clear":
             self.clear_history()
         if callback.get("id"):
