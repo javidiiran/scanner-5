@@ -255,6 +255,14 @@ def save_state(candidate):
             item for item in merged.get("last_basket",[])
             if str(item.get("symbol","")).upper() not in set(merged["excluded_symbols"])
         ]
+        last_baskets=merged.get("last_baskets")
+        if isinstance(last_baskets,dict):
+            for basket_name in ("movers","adx_er"):
+                last_baskets[basket_name]=[
+                    item for item in last_baskets.get(basket_name,[])
+                    if str(item.get("symbol","")).upper() not in set(merged["excluded_symbols"])
+                ]
+            merged["last_baskets"]=last_baskets
         data[STATE_KEY]=merged
         _write_state_document_unlocked(data)
         return merged
