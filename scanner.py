@@ -147,7 +147,7 @@ def fmt_price(v):
     except Exception:return "N/A"
 
 def ticker_price(ticker):
-    for key in ("markPrice","last","lastPrice"):
+    for key in ("last","lastPrice","markPrice"):
         try:
             value=float(ticker.get(key))
             if math.isfinite(value) and value>0:return value
@@ -722,8 +722,9 @@ def report_indicator_lines(symbol):
     ]
 
 def build_message(signals,state,tickers,manual=False,btc_context=None,basket=None):
-    btc_context=btc_context if isinstance(btc_context,dict) else {"golden":False}
-    title_prefix="🟡 زمان طلایی | " if btc_context.get("golden") else ""
+    btc_context=btc_context if isinstance(btc_context,dict) else {}
+    gate_active=bool(((state.get("last_filter_report") or {}).get("gate") or {}).get("active"))
+    title_prefix="🟡 دروازه BTC فعال | " if gate_active else ""
     lines=[f"{title_prefix}🔷 Scanner 5 | Kraken Futures | {datetime.now(REPORT_TZ):%Y-%m-%d %H:%M:%S} Tehran",
            "","━━ BTC STATUS ━━"]
     for sym in ("PF_XBTUSD","PF_XAUTUSD"):
