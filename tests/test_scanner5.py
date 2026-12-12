@@ -588,6 +588,39 @@ class Scanner5StateTests(unittest.TestCase):
                 scanner.STATE_LOCK_PATH = original_lock
 
 
+    def test_save_state_preserves_scoped_basket_exclusions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "state.json"
+            original_path, original_lock = scanner.STATE_PATH, scanner.STATE_LOCK_PATH
+            scanner.STATE_PATH = path
+            scanner.STATE_LOCK_PATH = path.with_suffix(".json.lock")
+            try:
+                path.write_text(
+                    __import__("json").dumps({"scanner5_v1": {
+                        "basket_exclusions": {
+                            "6H_MOVERS": {"BUY": ["PF_OLD"]},
+                        },
+                    }}),
+                    encoding="utf-8",
+                )
+                merged = scanner.save_state({
+                    "basket_exclusions": {
+                        "6H_MOVERS": {"BUY": ["PF_NEW"]},
+                        "6H_ADX_ER": {"SELL": ["PF_SELL"]},
+                    },
+                })
+                self.assertEqual(
+                    merged["basket_exclusions"]["6H_MOVERS"]["BUY"],
+                    ["PF_NEW", "PF_OLD"],
+                )
+                self.assertEqual(
+                    merged["basket_exclusions"]["6H_ADX_ER"]["SELL"],
+                    ["PF_SELL"],
+                )
+            finally:
+                scanner.STATE_PATH = original_path
+                scanner.STATE_LOCK_PATH = original_lock
+
     def test_save_state_merges_concurrent_removal_and_history_clear(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "state.json"
