@@ -372,7 +372,7 @@ def run_engine_cycle(state, tickers=None):
             try:
                 latest_tickers = sc.get_tickers(symbol)
                 live_ticker = latest_tickers.get(symbol, {})
-                signal_price = sc.ticker_price(live_ticker)
+                signal_price = sc.last_trade_price(live_ticker)
                 if signal_price is None:
                     price_error = "latest Futures last-trade price unavailable"
             except Exception as exc:
