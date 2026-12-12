@@ -72,12 +72,36 @@ class TelegramControl:
     def clear_history(self):
         from scanner import update_state_document
         now_ms=int(time.time()*1000)
+        today=datetime.now(TEHRAN).date()
+        today_text=today.isoformat()
         count_box={"count":0}
+        def is_today(item):
+            try:
+                dt=datetime.fromtimestamp(
+                    int(item["signal_time_ms"])/1000,tz=timezone.utc
+                ).astimezone(TEHRAN)
+                return dt.date()==today
+            except Exception:
+                return False
         def mutate(state):
-            count_box["count"]=len(state.get("daily_signal_history",[]))
-            state["daily_signal_history"]=[]
-            state.pop("pending_signal_report",None)
-            state["daily_signal_history_date_tehran"]=datetime.now(TEHRAN).date().isoformat()
+            history=state.get("daily_signal_history",[])
+            if not isinstance(history,list):
+                history=[]
+            count_box["count"]=sum(1 for item in history if is_today(item))
+            state["daily_signal_history"]=[item for item in history if not is_today(item)]
+            pending=state.get("pending_signal_report",[])
+            if isinstance(pending,list):
+                pending=[item for item in pending if not is_today(item)]
+                if pending:
+                    state["pending_signal_report"]=pending
+                else:
+                    state.pop("pending_signal_report",None)
+            clear_map=state.get("daily_history_clear_at_ms_by_date",{})
+            if not isinstance(clear_map,dict):
+                clear_map={}
+            clear_map[today_text]=now_ms
+            state["daily_history_clear_at_ms_by_date"]=clear_map
+            state["daily_signal_history_date_tehran"]=today_text
             state["daily_history_clear_at_ms"]=now_ms
             return state
         update_state_document(mutate)
@@ -85,7 +109,7 @@ class TelegramControl:
         self.state_dirty.set()
         self.manual.set()
         self.api("sendMessage",{"chat_id":self.chat,
-            "text":f"Daily signal history cleared: {count}. Basket exclusions and engine state were preserved."})
+            "text":f"Today's signal history cleared: {count}. Earlier days, basket exclusions and engine state were preserved."})
 
     def handle(self,update):
         callback=update.get("callback_query") or {}
