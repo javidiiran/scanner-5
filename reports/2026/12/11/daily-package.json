@@ -67,7 +67,7 @@
       "symbol": "PF_MOGUSD",
       "direction": "SELL",
       "signal_time_ms": 1797015688226,
-      "signal_price": 6.106e-08,
+      "signal_price": 6.106e-8,
       "cross_time_ms": 1797012000000,
       "age": 0,
       "slopes": {
@@ -201,7 +201,10 @@
       "created_at_tehran": "2026-12-11T23:50:08.827018+03:30",
       "report_file": "20261211T235000_825048-5153/manual-report.txt",
       "metadata_file": "20261211T235000_825048-5153/metadata.json",
-      "charts": []
+      "charts": [
+        "20261211T235000_825048-5153/charts/PF_XAUTUSD.png",
+        "20261211T235000_825048-5153/charts/PF_XBTUSD.png"
+      ]
     }
   ]
-}\n
+}
