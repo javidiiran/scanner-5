@@ -971,7 +971,7 @@ def update_daily_package(archive_dir,cycle_id,report_type,metadata,state):
              "updated_at_tehran":datetime.now(REPORT_TZ).isoformat(),
              "signal_count":len(day_signals),"signals":day_signals,"reports":reports}
     tmp=package_path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(package,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+    tmp.write_text(json.dumps(package,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     tmp.replace(package_path)
 def run(manual_report=False,status_report=False):
     state=load_state()
