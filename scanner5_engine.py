@@ -153,8 +153,14 @@ def _refresh_six_hour_universe(state, excluded):
             "complete": False,
         }
     else:
+        active = set(universe)
         metrics = cache.setdefault("metrics", {})
-        pending = cache.setdefault("pending", [])
+        for symbol in list(metrics):
+            if symbol not in active:
+                metrics.pop(symbol, None)
+        cache["failed"] = [symbol for symbol in cache.get("failed", []) if symbol in active]
+        pending = [symbol for symbol in cache.setdefault("pending", []) if symbol in active]
+        cache["pending"] = pending
         queued = set(pending)
         for symbol in universe:
             if symbol not in metrics and symbol not in queued and symbol not in cache.get("failed", []):
@@ -185,10 +191,8 @@ def _refresh_six_hour_universe(state, excluded):
                 pending.append(symbol)
             else:
                 failed.append(symbol)
-                LOG = getattr(sc, "LOG", None)
-                if LOG:
-                    LOG.warning("Six-hour ranking data unavailable for %s after %d attempts: %s",
-                                symbol, count, exc)
+                sc.LOG.warning("Six-hour ranking data unavailable for %s after %d attempts: %s",
+                               symbol, count, exc)
     cache["complete"] = not pending
     cache["last_batch_at_ms"] = now_ms
     cache["last_batch_errors"] = errors
