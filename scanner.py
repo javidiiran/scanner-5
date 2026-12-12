@@ -1042,59 +1042,62 @@ def run(manual_report=False,status_report=False):
         archive_dir.mkdir(parents=True,exist_ok=True)
         try:
             from scanner5_display import send_signal_charts
-            # Manual report charts are context-only: BTC and XAUT, never signal-history symbols.
             send_signal_charts(["PF_XBTUSD","PF_XAUTUSD"],[],archive_dir=str(archive_dir))
         except Exception as e:LOG.warning("Charts unavailable for manual report; text continues: %s",e)
         report_text=build_message([],state,tickers,True,btc_context)
-        (archive_dir/"manual-report.txt").write_text(report_text+"",encoding="utf-8")
+        (archive_dir/"manual-report.txt").write_text(report_text+"\n",encoding="utf-8")
         metadata={"cycle_id":cycle_id,"report_type":"manual","created_at_tehran":datetime.now(REPORT_TZ).isoformat(),"symbols":["PF_XBTUSD","PF_XAUTUSD"],"signal_count":0}
-        (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"",encoding="utf-8")
+        (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         update_daily_package(archive_dir,cycle_id,"manual",metadata,state)
         return 0 if send_text(report_text) else 1
+
     pending=state.get("pending_signal_report")
     if isinstance(pending,list) and pending:
-        if not send_text(build_message(pending,state,tickers,btc_context=btc_context)):
+        if not send_text(build_message(pending,state,tickers)):
             LOG.error("Previously generated signal report is still pending Telegram delivery")
             return -1
         state.pop("pending_signal_report",None)
         save_state(state)
-    symbols=get_instruments();LOG.info("Scanning %d active Futures contracts",len(symbols));results={}
+
+    from scanner5_engine import run_engine_cycle, ENGINE_VERSION
     try:
-        from scanner5_display import _smc_recent_opposite_touch
-        btc_15m=fetch_candles("PF_XBTUSD","15m")
-        btc_smc=latest_confirmed_smc_box(btc_15m)
-        if btc_smc is not None:
-            btc_smc["opposite_touch_by_direction"]={
-                "BUY":_smc_recent_opposite_touch(btc_15m,1,5),
-                "SELL":_smc_recent_opposite_touch(btc_15m,-1,5)}
-        if btc_smc is None:LOG.warning("BTC 15m has no confirmed SMC order block; all directional signals will be blocked")
-    except Exception as exc:
-        btc_smc=None;LOG.warning("BTC 15m SMC unavailable; all directional signals will be blocked: %s",exc)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        fs=[pool.submit(analyze_symbol,s,btc_smc,btc_context) for s in symbols]
-        for f in concurrent.futures.as_completed(fs):
-            sym,d=f.result();results[sym]=d
-    # Retain signal history across Tehran dates; only the Telegram clear button empties it.
-    history=state.get("daily_signal_history",[]);history=history if isinstance(history,list) else []
-    today=datetime.now(REPORT_TZ).date().isoformat()
-    state["daily_signal_history_date_tehran"]=today
-    signals=[];keys=set(state.get("emitted_cross_keys",[]))
-    # Migrate prior engine-version dedupe keys so the stricter SMC rule does not
-    # resend crosses that were already reported by Scanner 5 v2.
-    for old_key in list(keys):
-        prefix,separator,version=old_key.rpartition("|")
-        if separator and version in ("scanner5-dual-smc-v2","scanner5-dual-smc-v3"):
-            keys.add(prefix+"|"+ENGINE_VERSION)
-    for sym,d in results.items():
-        if not d.get("confirmed"):continue
-        c=d["cross"];key=emitted_cross_key(sym,d["direction"],c["time"])
-        if key in keys:continue
-        item={"symbol":sym,"direction":d["direction"],"signal_time_ms":int(time.time()*1000),"signal_price":d["price"],"cross_time_ms":c["time"],"age":d["age"],"cross_source":d.get("cross_source","symbol"),"golden_btc_bypass":bool(d.get("golden_btc_bypass")),"slopes":d["slopes"],"smc":d.get("smc"),"btc_smc":d.get("btc_smc"),"symbol_counter_smc_touch":d.get("symbol_counter_smc_touch"),"btc_counter_smc_touch":d.get("btc_counter_smc_touch"),"golden_time":is_golden_signal(d["direction"],btc_context),"btc_cross_direction":btc_context.get("direction"),"btc_cross_age":btc_context.get("age"),"engine_version":ENGINE_VERSION}
-        signals.append(item);history.append(item);keys.add(key)
-    data_errors=sum(1 for x in results.values() if x.get("error"))
-    filter_report=summarize_filter_results(results)
-    state.update({"daily_signal_history":history,"daily_signal_history_date_tehran":today,"emitted_cross_keys":list(keys)[-5000:],"last_cycle_at_ms":int(time.time()*1000),"last_symbols_scanned":len(symbols),"last_data_errors":data_errors,"last_signals_count":len(signals),"last_filter_report":filter_report})
+        state, raw_signals, basket, filter_report, gate_report = run_engine_cycle(state,tickers)
+    except Exception:
+        LOG.exception("New Scanner 5 engine cycle failed")
+        return -1
+
+    history=state.get("daily_signal_history",[])
+    history=history if isinstance(history,list) else []
+    keys=set(state.get("emitted_cross_keys",[]))
+    signals=[]
+    for raw in raw_signals:
+        key=f"{raw['symbol']}|{raw['direction']}|{raw.get('basket_entered_at_ms')}|{raw.get('cross_time_ms')}|{ENGINE_VERSION}"
+        if key in keys:
+            continue
+        item={
+            "symbol":raw["symbol"],"direction":raw["direction"],
+            "signal_time_ms":int(raw.get("signal_time_ms") or time.time()*1000),
+            "signal_price":raw.get("signal_price"),"cross_time_ms":raw.get("cross_time_ms"),
+            "basket_entered_at_ms":raw.get("basket_entered_at_ms"),
+            "btc_cross_confirmed_ms":raw.get("btc_cross_confirmed_ms"),
+            "filter_trace":raw.get("filter_trace",{}),
+            "engine_version":ENGINE_VERSION,"daily_change":raw.get("daily_change"),
+        }
+        signals.append(item)
+        history.append(item)
+        keys.add(key)
+
+    state.update({
+        "daily_signal_history":history,
+        "daily_signal_history_date_tehran":datetime.now(REPORT_TZ).date().isoformat(),
+        "emitted_cross_keys":list(keys)[-5000:],
+        "last_filter_report":filter_report,
+        "last_signals_count":len(signals),
+        "last_symbols_scanned":len(basket),
+        "last_cycle_at_ms":int(time.time()*1000),
+    })
     save_state(state)
+
     if signals or status_report:
         cycle_id=datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S_%f")+f"-{os.getpid()}"
         archive_dir=Path(__file__).resolve().parent/"reports"/datetime.now(REPORT_TZ).strftime("%Y/%m/%d")/cycle_id
@@ -1104,18 +1107,20 @@ def run(manual_report=False,status_report=False):
             from scanner5_display import send_signal_charts
             send_signal_charts(report_symbols,signals,archive_dir=str(archive_dir))
         except Exception as e:LOG.warning("Charts unavailable; text report continues: %s",e)
-        report_text=build_message(signals,state,tickers,btc_context=btc_context)
-        (archive_dir/"automatic-report.txt").write_text(report_text+"",encoding="utf-8")
-        metadata={"cycle_id":cycle_id,"report_type":"automatic","created_at_tehran":datetime.now(REPORT_TZ).isoformat(),"symbols":report_symbols,"signal_count":len(signals),"signals":signals}
-        (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"",encoding="utf-8")
+        report_text=build_message(signals,state,tickers,False,btc_context,basket)
+        (archive_dir/"automatic-report.txt").write_text(report_text+"\n",encoding="utf-8")
+        metadata={"cycle_id":cycle_id,"report_type":"automatic","created_at_tehran":datetime.now(REPORT_TZ).isoformat(),"symbols":report_symbols,"signal_count":len(signals),"signals":signals,"basket":basket,"filter_report":filter_report}
+        (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         update_daily_package(archive_dir,cycle_id,"automatic",metadata,state)
-        if not send_text(report_text):
+        keyboard={"inline_keyboard":[[{"text":f"✖ {entry['symbol']}","callback_data":f"s5_remove:{entry['symbol']}"}] for entry in basket]}
+        if not send_text(report_text,reply_markup=keyboard if basket else None):
             if signals:
                 state["pending_signal_report"]=signals
                 save_state(state)
             LOG.error("Telegram report delivery failed; cycle will retry")
             return -1
     return len(signals)
+
 if __name__=="__main__":
     logging.basicConfig(level=os.getenv("LOG_LEVEL","INFO"),format="%(asctime)s %(levelname)s %(message)s")
     p=argparse.ArgumentParser();p.add_argument("--manual-report",action="store_true");p.add_argument("--status-report",action="store_true");a=p.parse_args()
