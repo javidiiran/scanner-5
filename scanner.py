@@ -34,7 +34,13 @@ def get_instruments():
     out=[str(x.get("symbol","")).upper() for x in rows if str(x.get("symbol","")) and str(x.get("type","")).lower() in accepted and x.get("tradeable") is not False and x.get("suspended") is not True]
     if not out:raise RuntimeError("Kraken returned no tradable Futures instruments")
     return sorted(set(out))
-def get_tickers():return {str(x.get("symbol","")).upper():x for x in api(TICKERS).get("tickers",[]) if x.get("symbol")}
+def get_tickers(symbol=None):
+    params={"symbol":str(symbol).upper()} if symbol else None
+    return {
+        str(x.get("symbol","")).upper():x
+        for x in api(TICKERS,params).get("tickers",[])
+        if x.get("symbol")
+    }
 def fetch_candles(symbol,tf):
     interval=INTERVALS[tf];now=int(time.time()*1000);payload=api(f"{CHARTS}/trade/{symbol}/{tf}",{"count":CANDLE_LIMIT});unique={}
     for row in payload.get("candles",[]):
