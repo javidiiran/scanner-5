@@ -10,9 +10,6 @@ on:
       - "scanner5_engine.py"
       - "tests/**"
       - ".github/workflows/scanner5-live.yml"
-      - "SCANNER5_SPEC.md"
-      - "README.md"
-      - "daily_report_state.json"
       - "requirements.txt"
   schedule:
     - cron: "0 */6 * * *"
