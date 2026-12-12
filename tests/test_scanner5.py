@@ -139,6 +139,47 @@ class Scanner5IndicatorTests(unittest.TestCase):
         self.assertNotEqual(scanner.zlema(values, length), dema)
 
 
+class Scanner5ArchiveTests(unittest.TestCase):
+    def test_daily_package_merges_concurrent_reports_and_chart_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            day_dir = root / "reports" / "2026" / "12" / "12"
+            cycle_dir = day_dir / "new-cycle"
+            charts_dir = cycle_dir / "charts"
+            charts_dir.mkdir(parents=True)
+            (charts_dir / "PF_TEST.png").write_bytes(b"chart")
+            package_path = day_dir / "daily-package.json"
+            package_path.write_text(
+                '{"date_tehran":"2026-12-12","signal_count":1,'
+                '"signals":[{"symbol":"PF_OLD","direction":"BUY","signal_time_ms":1}],'
+                '"reports":[{"cycle_id":"old-cycle","report_type":"manual",'
+                '"created_at_tehran":"2026-12-12T10:00:00+03:30","charts":[]}] }',
+                encoding="utf-8",
+            )
+            old_lock = scanner.STATE_LOCK_PATH
+            scanner.STATE_LOCK_PATH = root / "state.json.lock"
+            try:
+                now_ms = int(time.time() * 1000)
+                scanner.update_daily_package(
+                    cycle_dir,
+                    "new-cycle",
+                    "automatic",
+                    {"created_at_tehran":"2026-12-12T12:00:00+03:30"},
+                    {"daily_signal_history":[
+                        {"symbol":"PF_NEW","direction":"SELL","signal_time_ms":now_ms,"signal_price":12.5}
+                    ]},
+                )
+                package = __import__("json").loads(package_path.read_text(encoding="utf-8"))
+                self.assertEqual(len(package["reports"]), 2)
+                self.assertEqual(len(package["signals"]), 2)
+                self.assertEqual(
+                    package["reports"][1]["charts"],
+                    ["new-cycle/charts/PF_TEST.png"],
+                )
+            finally:
+                scanner.STATE_LOCK_PATH = old_lock
+
+
 class Scanner5StateTests(unittest.TestCase):
     def test_save_state_merges_concurrent_removal_and_history_clear(self):
         with tempfile.TemporaryDirectory() as temp:
