@@ -55,6 +55,38 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertFalse(engine._pivot_pattern([4, 3, 2, 1], "SELL"))
         self.assertFalse(engine._pivot_pattern([1, 2, 3], "BUY"))
 
+    def test_btc_gate_requires_fresh_cross_and_aligned_smc(self):
+        now_ms = int(time.time() * 1000)
+        fresh_cross = {
+            "direction":"BUY",
+            "time":now_ms - 6 * 60 * 60 * 1000 + 60_000,
+            "index":len(self.candles)-1,
+        }
+        with patch.object(scanner, "fetch_candles", return_value=self.candles), \
+             patch.object(scanner, "last_closed_cross", return_value=fresh_cross), \
+             patch.object(scanner, "latest_confirmed_smc_box", return_value={"bias":1}):
+            gate, report = engine._btc_gate()
+        self.assertIsNotNone(gate)
+        self.assertTrue(report["active"])
+
+        with patch.object(scanner, "fetch_candles", return_value=self.candles), \
+             patch.object(scanner, "last_closed_cross", return_value=fresh_cross), \
+             patch.object(scanner, "latest_confirmed_smc_box", return_value={"bias":-1}):
+            gate, report = engine._btc_gate()
+        self.assertIsNone(gate)
+        self.assertFalse(report["active"])
+
+        expired_cross = {
+            "direction":"BUY",
+            "time":now_ms - 6 * 60 * 60 * 1000 - 60_000,
+            "index":len(self.candles)-1,
+        }
+        with patch.object(scanner, "fetch_candles", return_value=self.candles), \
+             patch.object(scanner, "last_closed_cross", return_value=expired_cross):
+            gate, report = engine._btc_gate()
+        self.assertIsNone(gate)
+        self.assertIn("outside", report["reason"])
+
     def test_kraken_change24h_is_percent_points(self):
         self.assertEqual(engine._ticker_24h_change({"change24h": 12.75}, 100.0), 12.75)
         self.assertEqual(engine._ticker_24h_change({"change24h": -8.5}, 100.0), -8.5)
