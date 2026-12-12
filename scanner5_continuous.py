@@ -15,6 +15,10 @@ KEY="scanner5_v1"
 SCANNER=ROOT/"scanner.py"
 LOG=logging.getLogger("scanner5-continuous")
 SESSION_MINUTES=350
+SCAN_INTERVAL_SECONDS=15
+STATE_PERSIST_INTERVAL_SECONDS=300
+_LAST_STATE_PUSH_AT=0.0
+_LAST_BASKET_SIGNATURE=None
 TEHRAN=ZoneInfo("Asia/Tehran")
 
 
@@ -195,11 +199,25 @@ def mark_daily(day=None):
     tmp.replace(DAILY_STATE)
 
 
+def _basket_signature():
+    try:
+        data=json.loads(STATE.read_text())
+        state=data.get(KEY,{}) if isinstance(data,dict) else {}
+        entries=state.get("basket_entries",{}) if isinstance(state,dict) else {}
+        return tuple(sorted((str(symbol),int(value.get("entered_at_ms",0)),str(value.get("direction","")))
+                            for symbol,value in entries.items() if isinstance(value,dict)))
+    except Exception:
+        return ()
+
+
 def persist_runtime_state(force=False):
     """Persist scanner state, controls and daily-report receipt to the repository."""
+    global _LAST_STATE_PUSH_AT, _LAST_BASKET_SIGNATURE
     if os.getenv("GITHUB_ACTIONS","").lower()!="true":
         return
     try:
+        basket_signature=_basket_signature()
+        basket_changed=basket_signature!=_LAST_BASKET_SIGNATURE
         state_dirty=subprocess.run(["git","diff","--quiet","--","state.json"],
             cwd=ROOT,check=False).returncode!=0
         control_dirty=subprocess.run(["git","diff","--quiet","--","scan_control.json"],
@@ -210,6 +228,10 @@ def persist_runtime_state(force=False):
             cwd=ROOT,check=True,capture_output=True,text=True)
         archive_dirty=bool(archive_status.stdout.strip())
         if not force and not state_dirty and not control_dirty and not daily_dirty and not archive_dirty:
+            return
+        if (not force and state_dirty and not control_dirty and not daily_dirty
+                and not archive_dirty and not basket_changed
+                and time.monotonic()-_LAST_STATE_PUSH_AT<STATE_PERSIST_INTERVAL_SECONDS):
             return
         subprocess.run(["git","config","user.name","github-actions[bot]"],cwd=ROOT,check=True)
         subprocess.run(["git","config","user.email","41898282+github-actions[bot]@users.noreply.github.com"],cwd=ROOT,check=True)
@@ -229,6 +251,9 @@ def persist_runtime_state(force=False):
         pushed=subprocess.run(["git","push","origin","HEAD:main"],cwd=ROOT,check=False,timeout=120)
         if pushed.returncode:
             LOG.error("Scanner 5 runtime state push failed; next state change will retry")
+        else:
+            _LAST_STATE_PUSH_AT=time.monotonic()
+            _LAST_BASKET_SIGNATURE=basket_signature
     except Exception:
         LOG.exception("Scanner 5 state persistence failed; scanning continues")
 
@@ -321,7 +346,7 @@ def run_session():
                     scan_retry_after=time.monotonic()+30
                     LOG.error("Scan cycle failed; retrying with a status report in 30 seconds")
                 else:
-                    scan_retry_after=0.0
+                    scan_retry_after=time.monotonic()+SCAN_INTERVAL_SECONDS
                 persist_runtime_state(force=False)
 
             time.sleep(1)
