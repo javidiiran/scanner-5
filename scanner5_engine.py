@@ -447,7 +447,7 @@ def run_engine_cycle(state, tickers=None):
     state["last_symbols_scanned"] = counts["macd_1h"]["entered"]
     state["last_data_errors"] = len(ranking_errors) + stage_data_errors
     state["last_signals_count"] = len(signals)
-    state["last_cycle_at_ms"] = now_ms
+    state["last_cycle_at_ms"] = int(time.time() * 1000)
     state["last_basket"] = basket
     return state, signals, basket, summary, gate_report
 
