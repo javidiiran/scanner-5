@@ -152,6 +152,20 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertGreater(sell["minus_di"], sell["plus_di"])
         self.assertAlmostEqual(buy["score"], buy["adx"]*abs(buy["er"]))
 
+    def test_new_contract_can_qualify_as_six_hour_mover_without_adx_history(self):
+        bars = [
+            scanner.Candle(0,100,102,99,100,1),
+            scanner.Candle(engine.SIX_HOUR_MS,100,112,99,110,1),
+        ]
+        metrics = engine._six_hour_metrics(bars)
+        self.assertAlmostEqual(metrics["six_hour_change"], 10.0)
+        self.assertNotIn("adx", metrics)
+        movers, adx_er = engine._select_allowed_baskets(
+            "BUY", {"PF_NEW":metrics}, set()
+        )
+        self.assertEqual([x[0] for x in movers], ["PF_NEW"])
+        self.assertEqual(adx_er, [])
+
     def test_two_allowed_baskets_rank_only_in_btc_direction(self):
         metrics = {
             "PF_A":{"six_hour_change":8.0,"adx":30,"er":0.5,"score":15,"direction":"BUY"},
