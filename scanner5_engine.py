@@ -373,7 +373,7 @@ def _new_cycle_result(symbol, daily_change, entered_at_ms, direction):
 
 
 def run_engine_cycle(state, tickers=None):
-    """Run BTC gate, daily-mover basket, and the four filters as one real funnel."""
+    """Run BTC gate, union of two six-hour baskets, and the four-stage funnel."""
     tickers = tickers if isinstance(tickers, dict) else sc.get_tickers()
     state = state if isinstance(state, dict) else {}
     gate, gate_report = _btc_gate()
@@ -394,32 +394,50 @@ def run_engine_cycle(state, tickers=None):
 
     direction = gate["direction"]
     excluded = set(state.get("excluded_symbols", []))
-    ranked, ranking_errors = _select_basket(direction, tickers, excluded)
-    if not ranked and ranking_errors:
-        # A failed/missing shared ticker snapshot is not evidence that every
-        # symbol left the basket. Preserve per-symbol entry clocks until market
-        # data recovers, but do not scan or publish a stale basket as current.
+    try:
+        cache = _refresh_six_hour_universe(state, excluded)
+    except Exception as exc:
+        cache = {"complete": False, "metrics": {}, "pending": [],
+                 "failed": [], "last_batch_errors": 1}
+        state["six_hour_universe_cache"] = cache
+        gate_report = {**gate_report, "basket_data_error": str(exc)}
+    if not cache.get("complete"):
         summary = {
-            "report_version": "scanner5-four-stage-v1",
-            "gate": gate_report,
-            "basket_size": 0,
-            "ranking_errors": len(ranking_errors),
-            "filter_data_errors": 0,
-            "data_errors": len(ranking_errors),
-            "eligible_filter_input": 0,
-            "already_signaled_in_basket": 0,
-            "market_data_unavailable": True,
-            "funnel": {name: {"entered": 0, "passed": 0, "rejected": 0} for name in STAGES},
-            "final_pass": 0,
-            "confirmed_signals": 0,
-            "chain_valid": True,
+            "report_version": "scanner5-four-stage-v1", "gate": gate_report,
+            "basket_size": 0, "six_hour_cache_complete": False,
+            "six_hour_pending": len(cache.get("pending", [])),
+            "six_hour_failed": len(cache.get("failed", [])),
+            "six_hour_refresh_errors": int(cache.get("last_batch_errors", 0) or 0),
+            "mover_basket_size": 0, "adx_er_basket_size": 0,
+            "funnel": {name: {"entered": 0, "passed": 0, "rejected": 0}
+                       for name in STAGES},
+            "final_pass": 0, "confirmed_signals": 0, "chain_valid": True,
+            "market_data_refreshing": True,
         }
         state["last_filter_report"] = summary
         state["last_basket"] = []
-        state["last_data_errors"] = len(ranking_errors)
+        state["last_data_errors"] = int(cache.get("last_batch_errors", 0) or 0)
         state["last_symbols_scanned"] = 0
         state["last_signals_count"] = 0
         return state, [], [], summary, gate_report
+
+    mover_ranked, adx_er_ranked = _select_allowed_baskets(
+        direction, cache.get("metrics", {}), excluded
+    )
+    union = {}
+    for symbol, change, values in mover_ranked:
+        union[symbol] = {
+            "metrics": values,
+            "sources": ["6H_MOVERS"],
+        }
+    for symbol, score, values in adx_er_ranked:
+        if symbol in union:
+            union[symbol]["sources"].append("6H_ADX_ER")
+        else:
+            union[symbol] = {
+                "metrics": values,
+                "sources": ["6H_ADX_ER"],
+            }
 
     basket_now_ms = int(time.time() * 1000)
     old_entries = state.get("basket_entries", {})
@@ -428,22 +446,34 @@ def run_engine_cycle(state, tickers=None):
     new_entries = {}
     basket = []
     results = {}
-    for symbol, change in ranked:
+    for symbol, selection in union.items():
+        values = selection["metrics"]
         previous = old_entries.get(symbol, {})
         if previous.get("direction") == direction and previous.get("entered_at_ms"):
             entered_at = int(previous["entered_at_ms"])
         else:
             entered_at = basket_now_ms
         new_entries[symbol] = {"entered_at_ms": entered_at, "direction": direction}
-        basket.append({"symbol": symbol, "daily_change": change,
-                       "entered_at_ms": entered_at,
-                       "elapsed_ms": max(0, basket_now_ms-entered_at)})
-        results[symbol] = _new_cycle_result(symbol, change, entered_at, direction)
+        entry = {
+            "symbol": symbol,
+            "six_hour_change": values.get("six_hour_change"),
+            "adx": values.get("adx"),
+            "er": values.get("er"),
+            "adx_er_score": values.get("score"),
+            "plus_di": values.get("plus_di"),
+            "minus_di": values.get("minus_di"),
+            "basket_sources": list(selection["sources"]),
+            "entered_at_ms": entered_at,
+            "elapsed_ms": max(0, basket_now_ms-entered_at),
+        }
+        basket.append(entry)
+        results[symbol] = _new_cycle_result(
+            symbol, values, entered_at, direction, selection["sources"]
+        )
     state["basket_entries"] = new_entries
     state["last_basket"] = basket
     state["last_basket_at_ms"] = basket_now_ms
     state["last_basket_direction"] = direction
-
     counts = {name: {"entered": 0, "passed": 0, "rejected": 0} for name in STAGES}
     emitted_keys = set(state.get("emitted_cross_keys", []))
     cross_time_ms = int(gate["cross"]["time"])
@@ -607,9 +637,13 @@ def run_engine_cycle(state, tickers=None):
     summary = {
         "report_version": "scanner5-four-stage-v1",
         "gate": gate_report, "basket_size": len(basket),
-        "ranking_errors": len(ranking_errors),
+        "mover_basket_size": len(mover_ranked),
+        "adx_er_basket_size": len(adx_er_ranked),
+        "six_hour_cache_complete": True,
+        "six_hour_failed_symbols": len(cache.get("failed", [])),
+        "ranking_errors": len(cache.get("failed", [])),
         "filter_data_errors": stage_data_errors,
-        "data_errors": len(ranking_errors) + stage_data_errors,
+        "data_errors": len(cache.get("failed", [])) + stage_data_errors,
         "eligible_filter_input": initial_filter_input,
         "already_signaled_in_basket": already_signaled,
         "funnel": counts,
@@ -624,6 +658,8 @@ def run_engine_cycle(state, tickers=None):
         },
         "stage_labels": STAGE_LABELS,
         "direction": direction,
+        "six_hour_bucket_start_ms": cache.get("bucket_start_ms"),
+        "directional_adx_er_formula": "ADX(14) * abs(ER(14)); DI direction and signed ER must both align with BTC",
         "btc_cross_time_ms": int(gate["cross"]["time"]),
     }
     summary["chain_valid"] = all(summary["chain_checks"].values())
