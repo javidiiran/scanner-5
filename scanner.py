@@ -784,15 +784,16 @@ def build_message(signals,state,tickers,manual=False,btc_context=None,basket=Non
         )
         fr=state.get("last_filter_report")
         if isinstance(fr,dict) and fr.get("report_version") in ("scanner5-four-stage-v1","sequential-funnel-v3","sequential-funnel-v4"):
-            lines.append(
-                f"تقاطع مستقل ارزها: {fr.get('symbol_cross_found',fr.get('cross_found',0))} | "
-                f"بدون تقاطع مستقل: {fr.get('no_symbol_cross',fr.get('no_cross',0))} | "
-                f"تقاطع مستقل منقضی: {fr.get('symbol_cross_expired',fr.get('cross_expired',0))} | "
-                f"ورودی از تقاطع مستقل: {fr.get('symbol_valid_cross',fr.get('valid_cross',0)-fr.get('golden_btc_valid',0))} | "
-                f"ورود با استثنای طلایی BTC: {fr.get('golden_btc_bypass',0)} "
-                f"(معتبر: {fr.get('golden_btc_valid',0)}) | "
-                f"کل ورودی معتبر زنجیره: {fr.get('valid_cross',0)}"
-            )
+            if fr.get("report_version") != "scanner5-four-stage-v1":
+                lines.append(
+                    f"تقاطع مستقل ارزها: {fr.get('symbol_cross_found',fr.get('cross_found',0))} | "
+                    f"بدون تقاطع مستقل: {fr.get('no_symbol_cross',fr.get('no_cross',0))} | "
+                    f"تقاطع مستقل منقضی: {fr.get('symbol_cross_expired',fr.get('cross_expired',0))} | "
+                    f"ورودی از تقاطع مستقل: {fr.get('symbol_valid_cross',fr.get('valid_cross',0)-fr.get('golden_btc_valid',0))} | "
+                    f"ورود با استثنای طلایی BTC: {fr.get('golden_btc_bypass',0)} "
+                    f"(معتبر: {fr.get('golden_btc_valid',0)}) | "
+                    f"کل ورودی معتبر زنجیره: {fr.get('valid_cross',0)}"
+                )
             gate=fr.get("gate",{})
             lines.append("دروازه BTC: "+("فعال" if gate.get("active") else str(gate.get("reason","نامشخص"))))
             funnel=fr.get("funnel")
