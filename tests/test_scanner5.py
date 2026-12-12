@@ -111,6 +111,30 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(bars[1].open, 106)
         self.assertEqual(bars[1].close, 112)
 
+    def test_six_hour_universe_refresh_is_batched_and_cached(self):
+        now_ms = int(time.time()*1000)
+        bucket = (now_ms//engine.SIX_HOUR_MS)*engine.SIX_HOUR_MS
+        first_bucket = bucket-30*engine.SIX_HOUR_MS
+        hourly = []
+        for i in range(30*6):
+            stamp = first_bucket+i*3_600_000
+            price = 100.0+i
+            hourly.append(scanner.Candle(
+                stamp, price, price+2, price-1, price+1, 10.0
+            ))
+        symbols = [f"PF_TEST{i}" for i in range(8)]
+        state = {}
+        with patch.object(scanner, "get_instruments", return_value=symbols), \
+             patch.object(scanner, "fetch_candles", return_value=hourly):
+            first = engine._refresh_six_hour_universe(state, set())
+            self.assertFalse(first["complete"])
+            self.assertEqual(len(first["metrics"]), engine.SIX_HOUR_BATCH_SIZE)
+            self.assertEqual(len(first["pending"]), 2)
+            second = engine._refresh_six_hour_universe(state, set())
+        self.assertTrue(second["complete"])
+        self.assertEqual(len(second["metrics"]), 8)
+        self.assertEqual(second["bucket_start_ms"], bucket-engine.SIX_HOUR_MS)
+
     def test_adx_er_metrics_are_directional_and_composite(self):
         rising = [
             scanner.Candle(i*engine.SIX_HOUR_MS, 100+i, 102+i, 99+i, 101+i, 1)
