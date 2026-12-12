@@ -140,6 +140,12 @@ def _btc_gate():
                       "direction": cross["direction"], "elapsed_ms": elapsed}
     btc_15m = sc.fetch_candles("PF_XBTUSD", "15m")
     btc_box = sc.latest_confirmed_smc_box(btc_15m)
+    # Re-check the strict window after SMC retrieval; do not activate on a
+    # cross that expired while the gate's market data was being fetched.
+    elapsed = int(time.time() * 1000) - cross_confirmed_ms
+    if elapsed < 0 or elapsed >= BTC_WINDOW_MS:
+        return None, {"active": False, "reason": "BTC cross is outside the strict five-hour window",
+                      "direction": cross["direction"], "elapsed_ms": elapsed}
     expected = 1 if cross["direction"] == "BUY" else -1
     if btc_box is None or btc_box.get("bias") != expected:
         return None, {"active": False, "reason": "latest closed BTC 15m SMC box is not aligned",
