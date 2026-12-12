@@ -8,6 +8,7 @@ on:
       - "scanner5_display.py"
       - "scanner5_continuous.py"
       - "scanner5_engine.py"
+      - "tests/**"
       - ".github/workflows/scanner5-live.yml"
       - "SCANNER5_SPEC.md"
       - "README.md"
@@ -38,6 +39,8 @@ jobs:
         run: python -m py_compile scanner.py scanner5_display.py scanner5_continuous.py scanner5_engine.py
       - name: Import validation
         run: python -c "import scanner; import scanner5_display; import scanner5_continuous; import scanner5_engine; assert scanner5_engine.FINAL_WINDOW_MS == 1800000 and len(scanner5_engine.STAGES) == 4"
+      - name: Regression test suite
+        run: python -m unittest discover -s tests -v
       - name: New engine logic smoke tests
         run: |
           python - <<'PY'
@@ -85,6 +88,7 @@ jobs:
               assert all(funnel1["funnel"][name]["entered"]==1 for name in engine.STAGES)
               assert all(funnel1["funnel"][name]["passed"]==1 for name in engine.STAGES)
               assert funnel1["chain_valid"] is True
+              assert funnel1["eligible_filter_input"] == 1
               expired_state = {"basket_entries":{"PF_TEST":{
                   "entered_at_ms":int(time.time()*1000)-31*60*1000,"direction":"BUY"
               }}}
