@@ -363,7 +363,12 @@ def run_engine_cycle(state, tickers=None):
     summary = {
         "report_version": "scanner5-four-stage-v1",
         "gate": gate_report, "basket_size": len(basket),
-        "ranking_errors": len(ranking_errors), "funnel": counts,
+        "ranking_errors": len(ranking_errors),
+        "filter_data_errors": stage_data_errors,
+        "data_errors": len(ranking_errors) + stage_data_errors,
+        "eligible_filter_input": initial_filter_input,
+        "already_signaled_in_basket": already_signaled,
+        "funnel": counts,
         "final_pass": counts["impulse_pivot_1m"]["passed"],
         "confirmed_signals": len(signals), "chain_valid": chain_valid,
         "chain_checks": {
