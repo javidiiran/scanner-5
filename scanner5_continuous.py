@@ -76,6 +76,7 @@ class TelegramControl:
         def mutate(state):
             count_box["count"]=len(state.get("daily_signal_history",[]))
             state["daily_signal_history"]=[]
+            state.pop("pending_signal_report",None)
             state["daily_signal_history_date_tehran"]=datetime.now(TEHRAN).date().isoformat()
             state["daily_history_clear_at_ms"]=now_ms
             return state
