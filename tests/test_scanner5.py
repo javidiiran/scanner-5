@@ -196,6 +196,40 @@ class Scanner5IndicatorTests(unittest.TestCase):
         self.assertNotEqual(scanner.zlema(values, length), dema)
 
 
+class Scanner5ReportTests(unittest.TestCase):
+    def test_manual_report_renders_real_four_stage_funnel(self):
+        funnel = {
+            name: {"entered":1, "passed":1 if i < 3 else 0, "rejected":0 if i < 3 else 1}
+            for i, name in enumerate(engine.STAGES)
+        }
+        state = {
+            "daily_signal_history": [],
+            "last_symbols_scanned": 1,
+            "last_data_errors": 0,
+            "last_signals_count": 0,
+            "last_filter_report": {
+                "report_version":"scanner5-four-stage-v1",
+                "gate":{"active":True},
+                "basket_size":2,
+                "already_signaled_in_basket":1,
+                "eligible_filter_input":1,
+                "funnel":funnel,
+                "final_pass":0,
+                "chain_valid":True,
+            },
+        }
+        with patch.object(scanner, "context_text", return_value="market status"), \
+             patch.object(scanner, "report_indicator_lines", return_value=[]):
+            report = scanner.build_message([], state, {}, manual=True)
+        self.assertIn("اندازه سبد: 2", report)
+        self.assertIn("ورودی فیلتر اول: 1", report)
+        self.assertIn("۱) هم‌جهتی MACD یک‌ساعته خود ارز", report)
+        self.assertIn("۲) الگوی قله/دره چهار میله آخر SQZMOM", report)
+        self.assertIn("۳) هم‌جهتی شیب خط سیگنال", report)
+        self.assertIn("۴) چرخش خط سیگنال", report)
+        self.assertIn("کنترل پیوستگی زنجیره: سالم", report)
+
+
 class Scanner5ArchiveTests(unittest.TestCase):
     def test_daily_package_merges_concurrent_reports_and_chart_paths(self):
         with tempfile.TemporaryDirectory() as temp:
