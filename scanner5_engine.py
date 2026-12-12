@@ -337,41 +337,6 @@ def _btc_gate():
         "elapsed_ms": elapsed, "btc_smc": btc_box}
 
 
-def _select_basket(direction, tickers, excluded):
-    symbols = sc.get_instruments()
-    ranked = []
-    errors = []
-    for symbol in symbols:
-        if symbol in ("PF_XBTUSD", "PF_XAUTUSD") or symbol in excluded:
-            continue
-        ticker = tickers.get(symbol)
-        if not isinstance(ticker, dict) or not ticker:
-            errors.append((symbol, "ticker snapshot missing"))
-            continue
-        try:
-            change = _daily_change(symbol, ticker)
-            if change is None:
-                errors.append((symbol, "24h percentage change unavailable"))
-                continue
-            if direction == "BUY" and change <= 0:
-                continue
-            if direction == "SELL" and change >= 0:
-                continue
-            ranked.append((symbol, float(change)))
-        except Exception as exc:
-            errors.append((symbol, str(exc)))
-    ranked.sort(key=lambda item: item[1], reverse=(direction == "BUY"))
-    return ranked[:BASKET_SIZE], errors
-
-
-def _new_cycle_result(symbol, daily_change, entered_at_ms, direction):
-    return {
-        "symbol": symbol, "direction": direction,
-        "daily_change": daily_change, "basket_entered_at_ms": entered_at_ms,
-        "filter_trace": {}, "confirmed": False,
-    }
-
-
 def run_engine_cycle(state, tickers=None):
     """Run BTC gate, union of two six-hour baskets, and the four-stage funnel."""
     tickers = tickers if isinstance(tickers, dict) else sc.get_tickers()
@@ -665,7 +630,7 @@ def run_engine_cycle(state, tickers=None):
     summary["chain_valid"] = all(summary["chain_checks"].values())
     state["last_filter_report"] = summary
     state["last_symbols_scanned"] = counts["macd_1h"]["entered"]
-    state["last_data_errors"] = len(ranking_errors) + stage_data_errors
+    state["last_data_errors"] = len(cache.get("failed", [])) + stage_data_errors
     state["last_signals_count"] = len(signals)
     state["last_cycle_at_ms"] = int(time.time() * 1000)
     state["last_basket"] = basket
