@@ -333,6 +333,8 @@ class Scanner5ReportTests(unittest.TestCase):
                 "report_version":"scanner5-four-stage-v1",
                 "gate":{"active":True},
                 "basket_size":2,
+                "mover_basket_size":1,
+                "adx_er_basket_size":1,
                 "already_signaled_in_basket":1,
                 "eligible_filter_input":1,
                 "funnel":funnel,
