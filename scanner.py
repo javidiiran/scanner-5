@@ -174,6 +174,29 @@ def save_state(candidate):
         exclusion_times.update(latest.get("excluded_symbols_at_ms",{}))
         merged["excluded_symbols_at_ms"]=exclusion_times
 
+        # Preserve per-basket/per-direction removals across concurrent state saves.
+        basket_exclusions={}
+        for source in (candidate,latest):
+            source_map=source.get("basket_exclusions",{})
+            if not isinstance(source_map,dict):
+                continue
+            for basket_name,directions in source_map.items():
+                if not isinstance(directions,dict):
+                    continue
+                target=basket_exclusions.setdefault(str(basket_name),{})
+                for direction,symbols in directions.items():
+                    if isinstance(symbols,(list,tuple,set)):
+                        target.setdefault(str(direction),set()).update(
+                            str(symbol).upper() for symbol in symbols
+                        )
+        merged["basket_exclusions"]={
+            basket_name:{
+                direction:sorted(symbols)
+                for direction,symbols in directions.items()
+            }
+            for basket_name,directions in basket_exclusions.items()
+        }
+
         # A removal callback racing the end of a scan must suppress any signal
         # emitted after that symbol was explicitly removed from the basket.
         history=merged.get("daily_signal_history",[])
