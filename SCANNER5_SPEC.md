@@ -15,14 +15,15 @@ Both conditions must be true simultaneously:
 
 If either condition fails, no altcoin basket scan or signal filter is run. The gate is not an asset-level filter.
 
-## Dynamic ten-contract Futures basket
-- Read active, tradeable Kraken Futures instruments and live tickers on each scan cycle.
-- Direction is inherited from the BTC 1h Impulse cross.
-- BUY: rank eligible contracts by greatest positive 24h percentage change.
-- SELL: rank eligible contracts by greatest negative 24h percentage change.
-- Exclude BTC, XAUT, and symbols explicitly removed with a Telegram remove button.
-- Select up to ten ranked contracts. Preserve each contract's original entry timestamp while it remains continuously in the basket; if it leaves and later re-enters, start a new timer.
-- The 30-minute final-filter clock starts at the instant that individual symbol first enters the current basket.
+## Two directional six-hour allowed Futures baskets
+- The BTC 1h Impulse cross direction controls both candidate lists: BUY scans only upward six-hour movers and bullish ADX/ER contracts; SELL scans only downward six-hour movers and bearish ADX/ER contracts.
+- Exclude BTC, XAUT, and symbols explicitly removed with a Telegram remove button from both lists.
+- **Basket A — six-hour movers:** rank the ten largest positive six-hour returns for BUY, or the ten largest negative six-hour returns (largest absolute decline) for SELL.
+- **Basket B — six-hour ADX+ER:** calculate Wilder ADX(14), +DI/-DI and signed Kaufman ER(14) from fully closed six-hour candles. BUY eligibility requires +DI > -DI and ER > 0. SELL eligibility requires -DI > +DI and ER < 0. Rank eligible contracts by \`ADX(14) × abs(ER(14))\), descending, and select up to ten. ADX alone is nondirectional; both DI dominance and ER sign are required to establish direction. No unrequested ADX/ER threshold is added.
+- The six-hour bars are built from six consecutive, fully closed UTC 1h candles aligned to UTC 00:00/06:00/12:00/18:00. Six-hour return is the latest completed 6h close versus the preceding completed 6h close.
+- **Allowed scan universe = union of Basket A and Basket B.** Deduplicate symbols appearing in both; retain both source labels. The union can contain up to twenty unique contracts. Every member enters the same four-filter sequential funnel; neither basket is a separate signal engine or an extra filter.
+- Six-hour candle history is refreshed incrementally in batches of six contracts per 15-second scan cycle and cached for the current completed UTC six-hour window. A fresh window is not used for scanning until the universe refresh finishes; failed symbols are retried up to three times and then excluded from that window's ranking with a data-error record. Existing basket-entry clocks are preserved while a refresh is in progress.
+- Preserve each contract's original entry timestamp while it remains continuously in the union; if it leaves and later re-enters, start a new timer. The 30-minute final-filter clock starts at the instant that individual symbol first enters the current allowed union.
 
 ## Four strictly sequential asset filters
 Every stage receives only the previous stage's passed symbols. For each stage, report:
@@ -42,7 +43,7 @@ No RSI slope, SMC filter on individual altcoins, anti-contact filter, ADX/ER, Te
 ## Signal history and delivery
 - Persist exact signal time, signal price, symbol, direction, BTC cross time, basket-entry time, and filter evidence.
 - Dedupe a signal to one emission per symbol, direction, basket entry, BTC cross, and engine version.
-- Automatic reports show the ranked basket, weekly/daily/hourly change, 1h RSI, Technical Rating on 5m/15m/30m/1h/4h/1d, and Impulse MACD direction on those six timeframes. Rating uses green/red/neutral circles; MACD uses BUY/SELL/N/A text.
+- Automatic reports show the union of both six-hour allowed baskets, each symbol's source basket(s), six-hour return, ADX, ER, ADX×abs(ER) score, weekly/daily/hourly context, 1h RSI, Technical Rating on 5m/15m/30m/1h/4h/1d, and Impulse MACD direction on those six timeframes. Rating uses green/red/neutral circles; MACD uses BUY/SELL/N/A text.
 - Automatic signal reports remain separate from manual reports.
 - Manual report shows today's Tehran-time signal history, original entry price/time, current price, movement in signal direction, and the real last-completed-cycle four-stage funnel table.
 - Telegram remove buttons on basket reports persistently exclude a selected symbol.
@@ -60,11 +61,11 @@ Five panels:
 ## Data, state and execution safety
 - Only fully closed candles are used for all signal calculations.
 - BTC Impulse MACD must use LazyBear ZLEMA (EMA of the half-period lag-adjusted source), SMMA(34) high/low bands, and SMA(9) signal; it must not substitute DEMA for ZLEMA.
-- The Futures basket uses Kraken's documented `change24h` percentage field, with `last/open24h` as a fallback. Missing ticker snapshots or missing daily change are counted as ranking-data errors and fail closed; the scanner does not fan out one candle request per market to compensate for a missing shared ticker snapshot.
+- Six-hour ranking uses completed 1h candle history aggregated into complete UTC-aligned 6h bars; it does not depend on the 24h ticker percentage. ADX+ER direction is explicitly separated using DI dominance and signed ER, with a transparent composite score of ADX×abs(ER).
 - Insufficient or unavailable data fails closed for the affected gate/filter and is included in the cycle's data-error count.
 - A symbol that has already emitted a signal for the same direction, basket-entry timestamp and BTC cross is not re-run through the confirmation funnel or emitted again.
 - State writes are atomic and protected by a shared process lock. Telegram removal and clear-history actions are merged into an in-flight scan rather than overwritten by stale state.
 - Daily packages are valid JSON, merged under the same lock, retain existing signals/reports, and include links to chart files under each report's `charts/` folder.
 - A single workflow concurrency group with `cancel-in-progress: true` keeps only one live Scanner 5 workflow active. Shutdown attempts to persist pending state before the session exits.
-- Regression tests cover the four-stage signal path, basket ranking/exclusions, 30-minute expiry, duplicate prevention, LazyBear ZLEMA, state merges and daily-package merging.
+- Regression tests cover six-hour bar aggregation, directional ADX/ER calculation, both basket rankings and their deduplicated union, the four-stage signal path, 30-minute expiry, duplicate prevention, LazyBear ZLEMA, state merges and daily-package merging.
 - The scanner never places orders.
