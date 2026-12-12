@@ -70,24 +70,19 @@ class TelegramControl:
             "reply_markup":json.dumps(keyboard,ensure_ascii=False)})
 
     def clear_history(self):
-        try:
-            data=json.loads(STATE.read_text())
-            if not isinstance(data,dict):data={}
-        except Exception:
-            data={}
-        state=data.get(KEY,{})
-        if not isinstance(state,dict):state={}
-        count=len(state.get("daily_signal_history",[]))
-        state["daily_signal_history"]=[]
-        state["daily_signal_history_date_tehran"]=datetime.now(TEHRAN).date().isoformat()
-        data[KEY]=state
-        tmp=STATE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n")
-        tmp.replace(STATE)
+        from scanner import update_state_document
+        now_ms=int(time.time()*1000)
+        def mutate(state):
+            state["daily_signal_history"]=[]
+            state["daily_signal_history_date_tehran"]=datetime.now(TEHRAN).date().isoformat()
+            state["daily_history_clear_at_ms"]=now_ms
+            return state
+        updated=update_state_document(mutate)
+        count=0
         self.state_dirty.set()
         self.manual.set()
         self.api("sendMessage",{"chat_id":self.chat,
-            "text":f"Daily signal history cleared: {count}"})
+            "text":"Daily signal history cleared; basket exclusions and engine state were preserved."})
 
     def handle(self,update):
         callback=update.get("callback_query") or {}
@@ -98,19 +93,9 @@ class TelegramControl:
         if action.startswith("s5_remove:"):
             symbol=action.split(":",1)[1].strip().upper()
             if symbol:
-                try:
-                    data=json.loads(STATE.read_text())
-                    if not isinstance(data,dict):data={}
-                except Exception:
-                    data={}
-                state=data.get(KEY,{})
-                if not isinstance(state,dict):state={}
+                from scanner import update_state_document
                 from scanner5_engine import remove_from_basket
-                state=remove_from_basket(state,symbol)
-                data[KEY]=state
-                tmp=STATE.with_suffix(".tmp")
-                tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n")
-                tmp.replace(STATE)
+                update_state_document(lambda state: remove_from_basket(state,symbol))
                 self.state_dirty.set()
                 self.api("sendMessage",{"chat_id":self.chat,"text":f"{symbol} removed from the Scanner 5 basket; it will remain excluded until re-enabled in state."})
         elif action=="s5_start":
@@ -201,7 +186,8 @@ def mark_daily(day=None):
 
 def _basket_signature():
     try:
-        data=json.loads(STATE.read_text())
+        from scanner import read_state_document
+        data=read_state_document()
         state=data.get(KEY,{}) if isinstance(data,dict) else {}
         entries=state.get("basket_entries",{}) if isinstance(state,dict) else {}
         return tuple(sorted((str(symbol),int(value.get("entered_at_ms",0)),str(value.get("direction","")))
