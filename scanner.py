@@ -879,7 +879,7 @@ def update_daily_package(archive_dir,cycle_id,report_type,metadata,state):
            "created_at_tehran":metadata.get("created_at_tehran"),
            "report_file":relative_dir+"/"+report_name,
            "metadata_file":relative_dir+"/metadata.json",
-           "charts":[relative_dir+"/"+p.name for p in sorted(archive_dir.glob("*.png"))]}
+           "charts":[relative_dir+"/charts/"+p.name for p in sorted((archive_dir/"charts").glob("*.png"))]}
     reports=[x for x in reports if x.get("cycle_id")!=cycle_id]
     reports.append(entry)
     reports.sort(key=lambda x:str(x.get("created_at_tehran","")))
@@ -909,7 +909,15 @@ def run(manual_report=False,status_report=False):
         except Exception as e:LOG.warning("Charts unavailable for manual report; text continues: %s",e)
         report_text=build_message([],state,tickers,True,btc_context)
         (archive_dir/"manual-report.txt").write_text(report_text+"\n",encoding="utf-8")
-        metadata={"cycle_id":cycle_id,"report_type":"manual","created_at_tehran":datetime.now(REPORT_TZ).isoformat(),"symbols":["PF_XBTUSD","PF_XAUTUSD"],"signal_count":0}
+        today=datetime.now(REPORT_TZ).date()
+        todays_signals=[]
+        for item in state.get("daily_signal_history",[]):
+            try:
+                if datetime.fromtimestamp(int(item["signal_time_ms"])/1000,tz=timezone.utc).astimezone(REPORT_TZ).date()==today:
+                    todays_signals.append(item)
+            except Exception:
+                continue
+        metadata={"cycle_id":cycle_id,"report_type":"manual","created_at_tehran":datetime.now(REPORT_TZ).isoformat(),"symbols":["PF_XBTUSD","PF_XAUTUSD"],"signal_count":len(todays_signals),"signals":todays_signals}
         (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         update_daily_package(archive_dir,cycle_id,"manual",metadata,state)
         return 0 if send_text(report_text) else 1
