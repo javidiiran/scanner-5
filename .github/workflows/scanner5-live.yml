@@ -65,6 +65,7 @@ jobs:
               "latest_confirmed_smc_box": scanner.latest_confirmed_smc_box,
               "get_instruments": scanner.get_instruments,
               "get_tickers": scanner.get_tickers,
+              "six_hour_cache": engine._refresh_six_hour_universe,
               "regular_macd": engine._regular_macd_direction,
               "sqzmom": engine.sqzmom_histogram,
               "impulse_line": engine._impulse_signal_line,
@@ -78,12 +79,19 @@ jobs:
               scanner.latest_confirmed_smc_box = lambda cs: {"bias":1}
               scanner.get_instruments = lambda: ["PF_XBTUSD", "PF_XAUTUSD", "PF_TEST"]
               scanner.get_tickers = lambda symbol=None: {"PF_TEST":{"last":"110","lastTime":"2026-12-12T16:00:00.000Z"}}
+              engine._refresh_six_hour_universe = lambda state, excluded: {
+                  "complete":True,"bucket_start_ms":1,"failed":[],
+                  "metrics":{"PF_TEST":{"six_hour_change":10.0,"adx":32.0,
+                      "plus_di":28.0,"minus_di":12.0,"er":0.5,
+                      "score":16.0,"direction":"BUY"}}
+              }
               engine._regular_macd_direction = lambda cs: "BUY"
               engine.sqzmom_histogram = lambda cs: [None]*(len(cs)-4)+[4.0,2.0,3.0,5.0]
               engine._impulse_signal_line = lambda cs: [4.0,2.0,3.0,5.0]
               tickers = {"PF_TEST":{"last":"110","open24h":"100"}}
               state1, signals1, basket1, funnel1, gate1 = engine.run_engine_cycle({}, tickers)
               assert gate1["active"] and len(basket1)==1 and len(signals1)==1
+          assert basket1[0]["basket_sources"] == ["6H_MOVERS", "6H_ADX_ER"]
               assert all(funnel1["funnel"][name]["entered"]==1 for name in engine.STAGES)
               assert all(funnel1["funnel"][name]["passed"]==1 for name in engine.STAGES)
               assert funnel1["chain_valid"] is True
@@ -102,6 +110,7 @@ jobs:
               scanner.latest_confirmed_smc_box = saved["latest_confirmed_smc_box"]
               scanner.get_instruments = saved["get_instruments"]
               scanner.get_tickers = saved["get_tickers"]
+              engine._refresh_six_hour_universe = saved["six_hour_cache"]
               engine._regular_macd_direction = saved["regular_macd"]
               engine.sqzmom_histogram = saved["sqzmom"]
               engine._impulse_signal_line = saved["impulse_line"]
