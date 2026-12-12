@@ -38,6 +38,9 @@ class Scanner5EngineTests(unittest.TestCase):
             patch.object(scanner, "get_instruments", return_value=[
                 "PF_XBTUSD", "PF_XAUTUSD", "PF_TEST",
             ]),
+            patch.object(scanner, "get_tickers", return_value={
+                "PF_TEST": {"last":"110", "lastTime":"2026-12-12T16:00:00.000Z"}
+            }),
             patch.object(engine, "_regular_macd_direction", return_value="BUY"),
             patch.object(engine, "sqzmom_histogram",
                          return_value=[None] * 296 + [4.0, 2.0, 3.0, 5.0]),
