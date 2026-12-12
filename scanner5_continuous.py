@@ -2,7 +2,7 @@
 """Scanner 5 Telegram controls and independent scan/report scheduler."""
 from __future__ import annotations
 import json, logging, os, signal, subprocess, sys, threading, time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import requests
