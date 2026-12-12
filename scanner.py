@@ -114,7 +114,7 @@ def save_state(s):
     except Exception:d={}
     if not isinstance(d,dict):d={}
     d[STATE_KEY]=s;STATE_PATH.parent.mkdir(parents=True,exist_ok=True);tmp=STATE_PATH.with_suffix(".tmp");tmp.write_text(json.dumps(d,ensure_ascii=False,indent=2)+"\n");tmp.replace(STATE_PATH)
-def send_text(message):
+def send_text(message, reply_markup=None):
     token=os.getenv("TELEGRAM_BOT_TOKEN","").strip();chat=os.getenv("TELEGRAM_CHAT_ID","").strip()
     if not token or not chat:
         LOG.warning("Telegram credentials are missing");return False
@@ -131,8 +131,11 @@ def send_text(message):
     if current:chunks.append(current)
     for index,chunk in enumerate(chunks,1):
         try:
+            payload={"chat_id":chat,"text":chunk,"disable_web_page_preview":True}
+            if reply_markup and index==len(chunks):
+                payload["reply_markup"]=json.dumps(reply_markup,ensure_ascii=False)
             response=SESSION.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                data={"chat_id":chat,"text":chunk,"disable_web_page_preview":True},timeout=60)
+                data=payload,timeout=60)
             response.raise_for_status()
             if not response.json().get("ok"):raise RuntimeError("Telegram sendMessage returned ok=false")
         except Exception as exc:
@@ -867,7 +870,7 @@ def summarize_filter_results(results):
         "chain_valid":all(chain_checks.values()),"chain_checks":chain_checks,
     }
 
-def build_message(signals,state,tickers,manual=False,btc_context=None):
+def build_message(signals,state,tickers,manual=False,btc_context=None,basket=None):
     btc_context=btc_context if isinstance(btc_context,dict) else {"golden":False}
     title_prefix="🟡 زمان طلایی | " if btc_context.get("golden") else ""
     lines=[f"{title_prefix}🔷 Scanner 5 | Kraken Futures | {datetime.now(REPORT_TZ):%Y-%m-%d %H:%M:%S} Tehran",
@@ -922,7 +925,7 @@ def build_message(signals,state,tickers,manual=False,btc_context=None):
             f"سیگنال‌های همان چرخه: {state.get('last_signals_count',0)}"
         )
         fr=state.get("last_filter_report")
-        if isinstance(fr,dict) and fr.get("report_version") in ("sequential-funnel-v3","sequential-funnel-v4"):
+        if isinstance(fr,dict) and fr.get("report_version") in ("scanner5-four-stage-v1","sequential-funnel-v3","sequential-funnel-v4"):
             lines.append(
                 f"تقاطع مستقل ارزها: {fr.get('symbol_cross_found',fr.get('cross_found',0))} | "
                 f"بدون تقاطع مستقل: {fr.get('no_symbol_cross',fr.get('no_cross',0))} | "
@@ -934,13 +937,11 @@ def build_message(signals,state,tickers,manual=False,btc_context=None):
             )
             funnel=fr.get("funnel")
             labels=(
-                ("rsi_slope","۱) شیب EMA9 خط RSI14 در 1h + 5m + 1m"),
-                ("symbol_smc","۲) هم‌جهتی آخرین باکس فعال SMC پانزده‌دقیقه‌ای خود ارز"),
-                ("symbol_no_opposite_touch","۳) عدم تماس پنج کندل بسته ارز با باکس فعال مخالف"),
-                ("btc_smc_direction","۴) هم‌جهتی آخرین باکس فعال SMC پانزده‌دقیقه‌ای بیت‌کوین"),
-                ("btc_no_opposite_touch","۵) عدم تماس پنج کندل بسته BTC با باکس فعال مخالف"),
-            )
-            if isinstance(funnel,dict):
+                ("macd_1h","۱) هم‌جهتی MACD یک‌ساعته خود ارز"),
+                ("sqzmom_15m","۲) الگوی قله/دره چهار میله آخر SQZMOM پانزده‌دقیقه‌ای"),
+                ("impulse_signal_slope_5m","۳) هم‌جهتی شیب خط سیگنال Impulse MACD پنج‌دقیقه‌ای"),
+                ("impulse_pivot_1m","۴) چرخش خط سیگنال Impulse MACD یک‌دقیقه‌ای در مهلت ۳۰ دقیقه"),
+            )            if isinstance(funnel,dict):
                 for key,label in labels:
                     row=funnel.get(key,{})
                     lines.append(
