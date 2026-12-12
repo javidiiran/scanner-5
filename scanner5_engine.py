@@ -212,6 +212,32 @@ def run_engine_cycle(state, tickers=None):
     direction = gate["direction"]
     excluded = set(state.get("excluded_symbols", []))
     ranked, ranking_errors = _select_basket(direction, tickers, excluded)
+    if not ranked and ranking_errors:
+        # A failed/missing shared ticker snapshot is not evidence that every
+        # symbol left the basket. Preserve per-symbol entry clocks until market
+        # data recovers, but do not scan or publish a stale basket as current.
+        summary = {
+            "report_version": "scanner5-four-stage-v1",
+            "gate": gate_report,
+            "basket_size": 0,
+            "ranking_errors": len(ranking_errors),
+            "filter_data_errors": 0,
+            "data_errors": len(ranking_errors),
+            "eligible_filter_input": 0,
+            "already_signaled_in_basket": 0,
+            "market_data_unavailable": True,
+            "funnel": {name: {"entered": 0, "passed": 0, "rejected": 0} for name in STAGES},
+            "final_pass": 0,
+            "confirmed_signals": 0,
+            "chain_valid": True,
+        }
+        state["last_filter_report"] = summary
+        state["last_basket"] = []
+        state["last_data_errors"] = len(ranking_errors)
+        state["last_symbols_scanned"] = 0
+        state["last_signals_count"] = 0
+        return state, [], [], summary, gate_report
+
     old_entries = state.get("basket_entries", {})
     if not isinstance(old_entries, dict):
         old_entries = {}
