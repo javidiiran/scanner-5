@@ -41,6 +41,13 @@ class Scanner5EngineTests(unittest.TestCase):
             patch.object(scanner, "get_tickers", return_value={
                 "PF_TEST": {"last":"110", "lastTime":"2026-12-12T16:00:00.000Z"}
             }),
+            patch.object(engine, "_refresh_six_hour_universe", return_value={
+                "complete": True, "bucket_start_ms": 1, "failed": [],
+                "metrics": {"PF_TEST": {
+                    "six_hour_change": 10.0, "adx": 32.0, "plus_di": 28.0,
+                    "minus_di": 12.0, "er": 0.5, "score": 16.0, "direction": "BUY"
+                }}
+            }),
             patch.object(engine, "_regular_macd_direction", return_value="BUY"),
             patch.object(engine, "sqzmom_histogram",
                          return_value=[None] * 296 + [4.0, 2.0, 3.0, 5.0]),
@@ -90,23 +97,50 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertIsNone(gate)
         self.assertIn("outside", report["reason"])
 
-    def test_kraken_change24h_is_percent_points(self):
-        self.assertEqual(engine._ticker_24h_change({"change24h": 12.75}, 100.0), 12.75)
-        self.assertEqual(engine._ticker_24h_change({"change24h": -8.5}, 100.0), -8.5)
+    def test_six_hour_candle_aggregation_uses_only_complete_utc_bars(self):
+        base = 1_800_000_000_000
+        base = (base // engine.SIX_HOUR_MS) * engine.SIX_HOUR_MS
+        hourly = [
+            scanner.Candle(base+i*3_600_000, 100+i, 102+i, 99+i, 101+i, 10)
+            for i in range(12)
+        ]
+        bars = engine._aggregate_six_hour_candles(hourly, base+12*3_600_000)
+        self.assertEqual(len(bars), 2)
+        self.assertEqual(bars[0].open, 100)
+        self.assertEqual(bars[0].close, 106)
+        self.assertEqual(bars[1].open, 106)
+        self.assertEqual(bars[1].close, 112)
 
-    def test_basket_is_ranked_by_direction_and_respects_exclusions(self):
-        with patch.object(scanner, "get_instruments",
-                          return_value=["PF_A", "PF_B", "PF_C", "PF_D"]):
-            changes = {"PF_A": 8.0, "PF_B": 19.0, "PF_C": -4.0, "PF_D": 12.0}
-            with patch.object(engine, "_daily_change",
-                              side_effect=lambda symbol, ticker: changes[symbol]):
-                tickers = {symbol: {"last": "100"} for symbol in changes}
-                buy, _ = engine._select_basket("BUY", tickers, set())
-                sell, _ = engine._select_basket("SELL", tickers, set())
-                buy_excluded, _ = engine._select_basket("BUY", tickers, {"PF_B"})
-        self.assertEqual([x[0] for x in buy], ["PF_B", "PF_D", "PF_A"])
-        self.assertEqual([x[0] for x in sell], ["PF_C"])
-        self.assertEqual([x[0] for x in buy_excluded], ["PF_D", "PF_A"])
+    def test_adx_er_metrics_are_directional_and_composite(self):
+        rising = [
+            scanner.Candle(i*engine.SIX_HOUR_MS, 100+i, 102+i, 99+i, 101+i, 1)
+            for i in range(40)
+        ]
+        falling = [
+            scanner.Candle(i*engine.SIX_HOUR_MS, 200-i, 201-i, 198-i, 199-i, 1)
+            for i in range(40)
+        ]
+        buy = engine._adx_er_metrics(rising)
+        sell = engine._adx_er_metrics(falling)
+        self.assertEqual(buy["direction"], "BUY")
+        self.assertEqual(sell["direction"], "SELL")
+        self.assertGreater(buy["plus_di"], buy["minus_di"])
+        self.assertGreater(sell["minus_di"], sell["plus_di"])
+        self.assertAlmostEqual(buy["score"], buy["adx"]*abs(buy["er"]))
+
+    def test_two_allowed_baskets_rank_only_in_btc_direction(self):
+        metrics = {
+            "PF_A":{"six_hour_change":8.0,"adx":30,"er":0.5,"score":15,"direction":"BUY"},
+            "PF_B":{"six_hour_change":19.0,"adx":20,"er":0.4,"score":8,"direction":"BUY"},
+            "PF_C":{"six_hour_change":-4.0,"adx":40,"er":-0.7,"score":28,"direction":"SELL"},
+            "PF_D":{"six_hour_change":12.0,"adx":35,"er":0.6,"score":21,"direction":"BUY"},
+        }
+        movers, adx_er = engine._select_allowed_baskets("BUY", metrics, set())
+        self.assertEqual([x[0] for x in movers], ["PF_B","PF_D","PF_A"])
+        self.assertEqual([x[0] for x in adx_er], ["PF_D","PF_A","PF_B"])
+        movers_sell, adx_sell = engine._select_allowed_baskets("SELL", metrics, set())
+        self.assertEqual([x[0] for x in movers_sell], ["PF_C"])
+        self.assertEqual([x[0] for x in adx_sell], ["PF_C"])
 
     def test_full_four_stage_path_and_one_signal_per_basket_entry(self):
         self.patch_market()
@@ -114,6 +148,9 @@ class Scanner5EngineTests(unittest.TestCase):
         state, signals, basket, funnel, gate = engine.run_engine_cycle({}, tickers)
         self.assertTrue(gate["active"])
         self.assertEqual([x["symbol"] for x in basket], ["PF_TEST"])
+        self.assertEqual(basket[0]["basket_sources"], ["6H_MOVERS", "6H_ADX_ER"])
+        self.assertEqual(funnel["mover_basket_size"], 1)
+        self.assertEqual(funnel["adx_er_basket_size"], 1)
         self.assertEqual(len(signals), 1)
         self.assertEqual(signals[0]["signal_price"], 110.0)
         self.assertEqual(signals[0]["signal_price_last_time"], "2026-12-12T16:00:00.000Z")
@@ -191,31 +228,28 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(final["passed"], 0)
         self.assertEqual(final["rejected"], 1)
 
-    def test_missing_ticker_snapshot_is_counted_and_fails_closed(self):
+    def test_missing_shared_ticker_snapshot_does_not_block_candle_ranked_basket(self):
         self.patch_market()
         _, signals, basket, funnel, _ = engine.run_engine_cycle({}, {})
-        self.assertEqual(signals, [])
-        self.assertEqual(basket, [])
-        self.assertEqual(funnel["ranking_errors"], 1)
-        self.assertEqual(funnel["data_errors"], 1)
+        self.assertEqual([x["symbol"] for x in basket], ["PF_TEST"])
+        self.assertEqual(funnel["basket_size"], 1)
         self.assertTrue(funnel["chain_valid"])
 
-    def test_missing_ticker_snapshot_does_not_reset_basket_entry_clock(self):
+    def test_incomplete_six_hour_cache_preserves_existing_entry_clock(self):
         self.patch_market()
         entered = int(time.time() * 1000) - 7 * 60 * 1000
-        state = {
-            "basket_entries": {
-                "PF_TEST": {"entered_at_ms": entered, "direction": "BUY"}
-            },
-            "last_basket": [{"symbol":"PF_TEST","entered_at_ms":entered}],
-        }
-        updated, signals, basket, funnel, _ = engine.run_engine_cycle(state, {})
+        with patch.object(engine, "_refresh_six_hour_universe", return_value={
+            "complete":False,"metrics":{},"pending":["PF_TEST"],
+            "failed":[],"last_batch_errors":0
+        }):
+            state = {"basket_entries":{
+                "PF_TEST":{"entered_at_ms":entered,"direction":"BUY"}
+            }}
+            updated, signals, basket, funnel, _ = engine.run_engine_cycle(state, {})
         self.assertEqual(signals, [])
         self.assertEqual(basket, [])
-        self.assertTrue(funnel["market_data_unavailable"])
-        self.assertEqual(
-            updated["basket_entries"]["PF_TEST"]["entered_at_ms"], entered
-        )
+        self.assertTrue(funnel["market_data_refreshing"])
+        self.assertEqual(updated["basket_entries"]["PF_TEST"]["entered_at_ms"], entered)
 
     def test_first_filter_rejection_never_enters_later_filters(self):
         with patch.object(scanner, "fetch_candles", return_value=self.candles), \
@@ -225,6 +259,11 @@ class Scanner5EngineTests(unittest.TestCase):
              }), \
              patch.object(scanner, "latest_confirmed_smc_box", return_value={"bias":1}), \
              patch.object(scanner, "get_instruments", return_value=["PF_XBTUSD","PF_XAUTUSD","PF_TEST"]), \
+             patch.object(engine, "_refresh_six_hour_universe", return_value={
+                 "complete":True,"bucket_start_ms":1,"failed":[],
+                 "metrics":{"PF_TEST":{"six_hour_change":10,"adx":30,"plus_di":20,
+                    "minus_di":10,"er":0.5,"score":15,"direction":"BUY"}}
+             }), \
              patch.object(engine, "_regular_macd_direction", return_value="SELL"):
             _, signals, _, funnel, _ = engine.run_engine_cycle(
                 {}, {"PF_TEST":{"last":"110","change24h":10.0}}
