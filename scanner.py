@@ -81,8 +81,7 @@ def zlema(values,length):
         return [None] * len(values)
     lag = max(0, (length - 1) // 2)
     advanced = [
-        float(values[i]) + (float(values[i]) - float(values[i-lag])) if i >= lag
-        else float(values[i])
+        float(values[i]) + (float(values[i]) - (float(values[i-lag]) if i >= lag else 0.0))
         for i in range(len(values))
     ]
     return ema(advanced, length)
