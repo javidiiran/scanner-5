@@ -238,6 +238,7 @@ def run_engine_cycle(state, tickers=None):
         if f"{symbol}|{direction}|{item['basket_entered_at_ms']}|{cross_time_ms}|{ENGINE_VERSION}" not in emitted_keys
     ]
     already_signaled = len(results) - len(current)
+    initial_filter_input = len(current)
     stage_data_errors = 0
 
     # Stage 1: the asset's own 1h regular MACD direction.
