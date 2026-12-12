@@ -308,44 +308,230 @@ def _stage_record(result, name, passed, **details):
     }
 
 
-def _btc_gate():
-    now_ms = int(time.time() * 1000)
-    btc_1h = sc.fetch_candles("PF_XBTUSD", "1h")
-    cross = sc.last_closed_cross(btc_1h)
-    if not cross:
-        return None, {"active": False, "reason": "BTC 1h Impulse MACD cross not found"}
-    # A cross is confirmed at the close of its candle, not at candle open.
-    cross_confirmed_ms = int(cross["time"]) + 60 * 60 * 1000
-    elapsed = now_ms - cross_confirmed_ms
-    if elapsed < 0 or elapsed >= BTC_WINDOW_MS:
-        return None, {"active": False, "reason": "BTC cross is outside the strict five-hour window",
-                      "direction": cross["direction"], "elapsed_ms": elapsed}
-    btc_15m = sc.fetch_candles("PF_XBTUSD", "15m")
-    btc_box = sc.latest_confirmed_smc_box(btc_15m)
-    # Re-check the strict window after SMC retrieval; do not activate on a
-    # cross that expired while the gate's market data was being fetched.
-    elapsed = int(time.time() * 1000) - cross_confirmed_ms
-    if elapsed < 0 or elapsed >= BTC_WINDOW_MS:
-        return None, {"active": False, "reason": "BTC cross is outside the strict five-hour window",
-                      "direction": cross["direction"], "elapsed_ms": elapsed}
-    expected = 1 if cross["direction"] == "BUY" else -1
-    if btc_box is None or btc_box.get("bias") != expected:
-        return None, {"active": False, "reason": "latest closed BTC 15m SMC box is not aligned",
-                      "direction": cross["direction"], "btc_smc": btc_box,
-                      "elapsed_ms": elapsed}
+def _btc_smc_confirmation(candles_15m, direction):
+    """Confirm a closed, direction-aligned latest active SMC box is broken by the latest closed 15m candle."""
+    if len(candles_15m) < 2:
+        return None
+    from scanner5_display import (
+        _smc_build_order_blocks, _smc_price_bounds,
+        SMC_INTERNAL_LENGTH, SMC_SWING_LENGTH,
+    )
+    boxes = []
+    boxes.extend(_smc_build_order_blocks(
+        candles_15m, SMC_INTERNAL_LENGTH, "internal", return_latest=True
+    ))
+    boxes.extend(_smc_build_order_blocks(
+        candles_15m, SMC_SWING_LENGTH, "swing", return_latest=True
+    ))
+    active = [(kind, ob) for kind, ob in boxes if ob is not None
+              and 0 <= ob.created_index < len(candles_15m)]
+    if not active:
+        return None
+    kind, ob = max(active, key=lambda pair: pair[1].created_index)
+    expected_bias = 1 if direction == "BUY" else -1
+    if int(ob.bias) != expected_bias:
+        return None
+    previous, latest = candles_15m[-2], candles_15m[-1]
+    created_time = int(candles_15m[ob.created_index].time)
+    # The box must have been confirmed before the breakout candle closes.
+    if int(latest.time) <= created_time:
+        return None
+    box_low, box_high = _smc_price_bounds(ob)
+    if direction == "BUY":
+        crossed = previous.close <= box_high and latest.close > box_high
+    else:
+        crossed = previous.close >= box_low and latest.close < box_low
+    if not crossed:
+        return None
     return {
-        "direction": cross["direction"], "cross": cross,
+        "bias": int(ob.bias), "kind": kind,
+        "created_time": created_time,
+        "box_low": float(box_low), "box_high": float(box_high),
+        "breakout_candle_time": int(latest.time),
+        "breakout_close": float(latest.close),
+    }
+
+
+def _btc_gate(state=None):
+    """Persist BTC cross -> SMC confirmation -> independent five-hour scan lifecycle."""
+    state = state if isinstance(state, dict) else {}
+    now_ms = int(time.time() * 1000)
+    lifecycle = state.get("btc_scan_lifecycle")
+    if not isinstance(lifecycle, dict):
+        lifecycle = {}
+    status = lifecycle.get("status")
+
+    def inactive(reason, **details):
+        report = {"active": False, "reason": reason, **details}
+        return None, report
+
+    def start_message(direction):
+        circle = "🟢" if direction == "BUY" else "🔴"
+        return f"𝗕𝗜𝗧𝗖𝗢𝗜𝗡 𝗦𝗧𝗔𝗥𝗧𝗘𝗗\n{circle} BITCOIN — {direction}"
+
+    def end_message(direction):
+        circle = "🟢" if direction == "BUY" else "🔴"
+        return f"𝗕𝗜𝗧𝗖𝗢𝗜𝗡 𝗘𝗡𝗗𝗘𝗗\n{circle} BITCOIN — {direction}"
+
+    # An active scan window is independent of the age of the original cross.
+    if status == "active":
+        direction = lifecycle["direction"]
+        start_ms = int(lifecycle["start_ms"])
+        end_ms = int(lifecycle["end_ms"])
+        if now_ms < end_ms:
+            elapsed = max(0, now_ms - start_ms)
+            gate = {
+                "direction": direction,
+                "cross": {"direction": direction, "time": int(lifecycle["cross_time_ms"])},
+                "cross_confirmed_ms": int(lifecycle["cross_confirmed_ms"]),
+                "elapsed_ms": max(0, now_ms - int(lifecycle["cross_confirmed_ms"])),
+                "btc_smc": lifecycle.get("btc_smc"),
+                "scan_started_ms": start_ms,
+                "scan_ends_ms": end_ms,
+                "scan_elapsed_ms": elapsed,
+            }
+            return gate, {
+                "active": True, "direction": direction,
+                "elapsed_ms": elapsed,
+                "remaining_ms": max(0, end_ms - now_ms),
+                "scan_started_ms": start_ms, "scan_ends_ms": end_ms,
+                "btc_smc": lifecycle.get("btc_smc"),
+            }
+        lifecycle["status"] = "end_pending"
+        lifecycle["ended_at_ms"] = end_ms
+        state["btc_scan_lifecycle"] = lifecycle
+        status = "end_pending"
+
+    if status == "end_pending":
+        direction = lifecycle["direction"]
+        if sc.send_text(end_message(direction)):
+            lifecycle["status"] = "ended"
+            lifecycle["end_message_sent_at_ms"] = int(time.time() * 1000)
+            state["btc_scan_lifecycle"] = lifecycle
+            return inactive("BTC five-hour scan window ended", direction=direction)
+        state["btc_scan_lifecycle"] = lifecycle
+        return inactive("BTC scan ended; end notification delivery pending",
+                        direction=direction, scan_ends_ms=lifecycle.get("end_ms"))
+
+    if status == "start_pending":
+        direction = lifecycle["direction"]
+        if sc.send_text(start_message(direction)):
+            started_ms = int(time.time() * 1000)
+            lifecycle.update({
+                "status": "active", "start_ms": started_ms,
+                "end_ms": started_ms + BTC_WINDOW_MS,
+            })
+            state["btc_scan_lifecycle"] = lifecycle
+            gate = {
+                "direction": direction,
+                "cross": {"direction": direction, "time": int(lifecycle["cross_time_ms"])},
+                "cross_confirmed_ms": int(lifecycle["cross_confirmed_ms"]),
+                "elapsed_ms": max(0, started_ms - int(lifecycle["cross_confirmed_ms"])),
+                "btc_smc": lifecycle.get("btc_smc"),
+                "scan_started_ms": started_ms,
+                "scan_ends_ms": started_ms + BTC_WINDOW_MS,
+                "scan_elapsed_ms": 0,
+            }
+            return gate, {
+                "active": True, "direction": direction, "elapsed_ms": 0,
+                "remaining_ms": BTC_WINDOW_MS,
+                "scan_started_ms": started_ms,
+                "scan_ends_ms": started_ms + BTC_WINDOW_MS,
+                "btc_smc": lifecycle.get("btc_smc"),
+            }
+        state["btc_scan_lifecycle"] = lifecycle
+        return inactive("BTC START notification delivery pending",
+                        direction=direction)
+
+    # Find the newest closed 1h cross. A newer cross replaces an older
+    # unconfirmed candidate; an already processed cross is never re-armed.
+    try:
+        btc_1h = sc.fetch_candles("PF_XBTUSD", "1h")
+        cross = sc.last_closed_cross(btc_1h)
+    except Exception as exc:
+        state["btc_scan_lifecycle"] = lifecycle
+        return inactive("BTC 1h cross data unavailable", error=str(exc))
+
+    if not cross:
+        state["btc_scan_lifecycle"] = lifecycle
+        return inactive("BTC 1h Impulse MACD cross not found")
+
+    cross_time_ms = int(cross["time"])
+    cross_confirmed_ms = cross_time_ms + 60 * 60 * 1000
+    if int(lifecycle.get("cross_time_ms", 0) or 0) != cross_time_ms:
+        lifecycle = {
+            "status": "pending",
+            "direction": cross["direction"],
+            "cross_time_ms": cross_time_ms,
+            "cross_confirmed_ms": cross_confirmed_ms,
+            "confirmation_deadline_ms": cross_confirmed_ms + BTC_WINDOW_MS,
+        }
+        state["btc_scan_lifecycle"] = lifecycle
+
+    status = lifecycle.get("status")
+    if status in ("expired", "ended"):
+        return inactive("BTC cross already processed", direction=lifecycle.get("direction"))
+
+    direction = lifecycle["direction"]
+    deadline_ms = int(lifecycle["confirmation_deadline_ms"])
+    if now_ms < cross_confirmed_ms or now_ms >= deadline_ms:
+        lifecycle["status"] = "expired"
+        state["btc_scan_lifecycle"] = lifecycle
+        return inactive("BTC SMC confirmation deadline expired",
+                        direction=direction, elapsed_ms=now_ms-cross_confirmed_ms)
+
+    try:
+        btc_15m = sc.fetch_candles("PF_XBTUSD", "15m")
+        btc_box = _btc_smc_confirmation(btc_15m, direction)
+    except Exception as exc:
+        state["btc_scan_lifecycle"] = lifecycle
+        return inactive("waiting for aligned closed BTC 15m SMC breakout",
+                        direction=direction, error=str(exc),
+                        confirmation_remaining_ms=max(0, deadline_ms-now_ms))
+
+    if btc_box is None:
+        state["btc_scan_lifecycle"] = lifecycle
+        return inactive("waiting for aligned closed BTC 15m SMC box and price breakout",
+                        direction=direction,
+                        confirmation_remaining_ms=max(0, deadline_ms-now_ms))
+
+    lifecycle["btc_smc"] = btc_box
+    lifecycle["status"] = "start_pending"
+    state["btc_scan_lifecycle"] = lifecycle
+    if not sc.send_text(start_message(direction)):
+        return inactive("BTC START notification delivery pending", direction=direction)
+
+    # The five-hour scan clock begins only after the START message is sent.
+    started_ms = int(time.time() * 1000)
+    lifecycle.update({
+        "status": "active", "start_ms": started_ms,
+        "end_ms": started_ms + BTC_WINDOW_MS,
+    })
+    state["btc_scan_lifecycle"] = lifecycle
+    gate = {
+        "direction": direction,
+        "cross": {"direction": direction, "time": cross_time_ms},
         "cross_confirmed_ms": cross_confirmed_ms,
-        "elapsed_ms": elapsed, "btc_smc": btc_box,
-    }, {"active": True, "direction": cross["direction"],
-        "elapsed_ms": elapsed, "btc_smc": btc_box}
+        "elapsed_ms": max(0, started_ms-cross_confirmed_ms),
+        "btc_smc": btc_box,
+        "scan_started_ms": started_ms,
+        "scan_ends_ms": started_ms + BTC_WINDOW_MS,
+        "scan_elapsed_ms": 0,
+    }
+    return gate, {
+        "active": True, "direction": direction,
+        "elapsed_ms": 0, "remaining_ms": BTC_WINDOW_MS,
+        "scan_started_ms": started_ms,
+        "scan_ends_ms": started_ms + BTC_WINDOW_MS,
+        "btc_smc": btc_box,
+    }
 
 
 def run_engine_cycle(state, tickers=None):
     """Run BTC gate, union of two six-hour baskets, and the four-stage funnel."""
     tickers = tickers if isinstance(tickers, dict) else sc.get_tickers()
     state = state if isinstance(state, dict) else {}
-    gate, gate_report = _btc_gate()
+    gate, gate_report = _btc_gate(state)
     if gate is None:
         summary = {
             "report_version": "scanner5-four-stage-v1", "gate": gate_report,
