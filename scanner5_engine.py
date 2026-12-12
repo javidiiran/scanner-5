@@ -373,13 +373,19 @@ def run_engine_cycle(state, tickers=None):
 
 
 def remove_from_basket(state, symbol):
+    symbol = str(symbol).upper()
     excluded = set(state.get("excluded_symbols", []))
-    excluded.add(str(symbol).upper())
+    excluded.add(symbol)
     state["excluded_symbols"] = sorted(excluded)
+    times = state.get("excluded_symbols_at_ms", {})
+    if not isinstance(times, dict):
+        times = {}
+    times[symbol] = int(time.time() * 1000)
+    state["excluded_symbols_at_ms"] = times
     entries = state.get("basket_entries", {})
     if isinstance(entries, dict):
-        entries.pop(str(symbol).upper(), None)
+        entries.pop(symbol, None)
         state["basket_entries"] = entries
     state["last_basket"] = [x for x in state.get("last_basket", [])
-                            if x.get("symbol") != str(symbol).upper()]
+                            if str(x.get("symbol", "")).upper() != symbol]
     return state
