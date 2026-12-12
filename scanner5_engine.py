@@ -308,8 +308,8 @@ def _stage_record(result, name, passed, **details):
     }
 
 
-def _btc_smc_confirmation(candles_15m, direction):
-    """Confirm a closed, direction-aligned latest active SMC box is broken by the latest closed 15m candle."""
+def _btc_smc_confirmation(candles_15m, direction, cross_confirmed_ms=None):
+    """Accept an aligned box already closed at the cross, or require a later box breakout."""
     if len(candles_15m) < 2:
         return None
     from scanner5_display import (
@@ -333,10 +333,25 @@ def _btc_smc_confirmation(candles_15m, direction):
         return None
     previous, latest = candles_15m[-2], candles_15m[-1]
     created_time = int(candles_15m[ob.created_index].time)
-    # The box must have been confirmed before the breakout candle closes.
+    box_confirmed_ms = created_time + 15 * 60 * 1000
+    box_low, box_high = _smc_price_bounds(ob)
+
+    # If the latest aligned box was already closed when the 1h cross was
+    # confirmed, the two conditions meet immediately; no later breakout is
+    # required in this branch.
+    if cross_confirmed_ms is not None and box_confirmed_ms <= int(cross_confirmed_ms):
+        return {
+            "bias": int(ob.bias), "kind": kind,
+            "created_time": created_time,
+            "box_confirmed_ms": box_confirmed_ms,
+            "box_low": float(box_low), "box_high": float(box_high),
+            "confirmation_type": "preexisting_aligned_box",
+        }
+
+    # A box formed after the cross must first close, then be broken by a
+    # subsequent closed 15m candle in the signal direction.
     if int(latest.time) <= created_time:
         return None
-    box_low, box_high = _smc_price_bounds(ob)
     if direction == "BUY":
         crossed = previous.close <= box_high and latest.close > box_high
     else:
@@ -346,9 +361,11 @@ def _btc_smc_confirmation(candles_15m, direction):
     return {
         "bias": int(ob.bias), "kind": kind,
         "created_time": created_time,
+        "box_confirmed_ms": box_confirmed_ms,
         "box_low": float(box_low), "box_high": float(box_high),
         "breakout_candle_time": int(latest.time),
         "breakout_close": float(latest.close),
+        "confirmation_type": "new_box_breakout",
     }
 
 
@@ -482,7 +499,7 @@ def _btc_gate(state=None):
 
     try:
         btc_15m = sc.fetch_candles("PF_XBTUSD", "15m")
-        btc_box = _btc_smc_confirmation(btc_15m, direction)
+        btc_box = _btc_smc_confirmation(btc_15m, direction, int(lifecycle["cross_confirmed_ms"]))
     except Exception as exc:
         state["btc_scan_lifecycle"] = lifecycle
         return inactive("waiting for aligned closed BTC 15m SMC breakout",
