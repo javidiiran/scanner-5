@@ -150,6 +150,26 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(signals, [])
         self.assertEqual(funnel["funnel"]["impulse_pivot_1m"]["rejected"], 1)
 
+    def test_final_deadline_is_rechecked_after_live_ticker_request(self):
+        self.patch_market()
+        start_ms = int(time.time() * 1000)
+        entered = start_ms - (engine.FINAL_WINDOW_MS - 2000)
+        state = {"basket_entries":{
+            "PF_TEST":{"entered_at_ms":entered,"direction":"BUY"}
+        }}
+        clock = [
+            start_ms/1000,
+            start_ms/1000,
+            (start_ms+1000)/1000,
+            (start_ms+3000)/1000,
+        ]
+        with patch.object(engine.time, "time", side_effect=clock):
+            _, signals, _, funnel, _ = engine.run_engine_cycle(
+                state, {"PF_TEST":{"last":"110","change24h":10.0}}
+            )
+        self.assertEqual(signals, [])
+        self.assertEqual(funnel["funnel"]["impulse_pivot_1m"]["rejected"], 1)
+
     def test_final_filter_expires_from_individual_basket_entry(self):
         self.patch_market()
         entered = int(time.time() * 1000) - 30 * 60 * 1000
