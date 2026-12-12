@@ -1464,7 +1464,7 @@
       "PF_BCHUSD|BUY|1797001200000",
       "PF_TIAUSD|SELL|1797026400000|scanner5-dual-smc-v4"
     ],
-    "last_cycle_at_ms": 1797098634431,
+    "last_cycle_at_ms": 1797098939467,
     "last_symbols_scanned": 0,
     "last_signals_count": 0,
     "last_data_errors": 0,
