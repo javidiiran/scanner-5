@@ -1,0 +1,47 @@
+{
+  "cycle_id": "20261212T202124_716448-2279",
+  "report_type": "automatic",
+  "created_at_tehran": "2026-12-12T20:21:34.256592+03:30",
+  "symbols": [
+    "PF_XBTUSD",
+    "PF_XAUTUSD"
+  ],
+  "signal_count": 0,
+  "signals": [],
+  "basket": [],
+  "filter_report": {
+    "report_version": "scanner5-four-stage-v1",
+    "gate": {
+      "active": false,
+      "reason": "BTC cross is outside the strict five-hour window",
+      "direction": "BUY",
+      "elapsed_ms": 85884495
+    },
+    "basket_size": 0,
+    "funnel": {
+      "macd_1h": {
+        "entered": 0,
+        "passed": 0,
+        "rejected": 0
+      },
+      "sqzmom_15m": {
+        "entered": 0,
+        "passed": 0,
+        "rejected": 0
+      },
+      "impulse_signal_slope_5m": {
+        "entered": 0,
+        "passed": 0,
+        "rejected": 0
+      },
+      "impulse_pivot_1m": {
+        "entered": 0,
+        "passed": 0,
+        "rejected": 0
+      }
+    },
+    "final_pass": 0,
+    "confirmed_signals": 0,
+    "chain_valid": true
+  }
+}

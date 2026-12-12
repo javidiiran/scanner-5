@@ -1,6 +1,6 @@
 {
   "date_tehran": "2026-12-12",
-  "updated_at_tehran": "2026-12-12T20:19:55.131395+03:30",
+  "updated_at_tehran": "2026-12-12T20:21:34.257444+03:30",
   "signal_count": 33,
   "signals": [
     {
@@ -1576,6 +1576,17 @@
       "charts": [
         "20261212T201944_459656-2438/charts/PF_XAUTUSD.png",
         "20261212T201944_459656-2438/charts/PF_XBTUSD.png"
+      ]
+    },
+    {
+      "cycle_id": "20261212T202124_716448-2279",
+      "report_type": "automatic",
+      "created_at_tehran": "2026-12-12T20:21:34.256592+03:30",
+      "report_file": "20261212T202124_716448-2279/automatic-report.txt",
+      "metadata_file": "20261212T202124_716448-2279/metadata.json",
+      "charts": [
+        "20261212T202124_716448-2279/charts/PF_XAUTUSD.png",
+        "20261212T202124_716448-2279/charts/PF_XBTUSD.png"
       ]
     }
   ]
