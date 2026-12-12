@@ -192,7 +192,6 @@ def run_engine_cycle(state, tickers=None):
     """Run BTC gate, daily-mover basket, and the four filters as one real funnel."""
     tickers = tickers if isinstance(tickers, dict) else sc.get_tickers()
     state = state if isinstance(state, dict) else {}
-    now_ms = int(time.time() * 1000)
     gate, gate_report = _btc_gate()
     if gate is None:
         summary = {
@@ -238,6 +237,7 @@ def run_engine_cycle(state, tickers=None):
         state["last_signals_count"] = 0
         return state, [], [], summary, gate_report
 
+    basket_now_ms = int(time.time() * 1000)
     old_entries = state.get("basket_entries", {})
     if not isinstance(old_entries, dict):
         old_entries = {}
@@ -249,15 +249,15 @@ def run_engine_cycle(state, tickers=None):
         if previous.get("direction") == direction and previous.get("entered_at_ms"):
             entered_at = int(previous["entered_at_ms"])
         else:
-            entered_at = now_ms
+            entered_at = basket_now_ms
         new_entries[symbol] = {"entered_at_ms": entered_at, "direction": direction}
         basket.append({"symbol": symbol, "daily_change": change,
                        "entered_at_ms": entered_at,
-                       "elapsed_ms": max(0, now_ms-entered_at)})
+                       "elapsed_ms": max(0, basket_now_ms-entered_at)})
         results[symbol] = _new_cycle_result(symbol, change, entered_at, direction)
     state["basket_entries"] = new_entries
     state["last_basket"] = basket
-    state["last_basket_at_ms"] = now_ms
+    state["last_basket_at_ms"] = basket_now_ms
     state["last_basket_direction"] = direction
 
     counts = {name: {"entered": 0, "passed": 0, "rejected": 0} for name in STAGES}
