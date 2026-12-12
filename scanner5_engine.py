@@ -160,10 +160,14 @@ def _select_basket(direction, tickers, excluded):
     for symbol in symbols:
         if symbol in ("PF_XBTUSD", "PF_XAUTUSD") or symbol in excluded:
             continue
-        ticker = tickers.get(symbol, {})
+        ticker = tickers.get(symbol)
+        if not isinstance(ticker, dict) or not ticker:
+            errors.append((symbol, "ticker snapshot missing"))
+            continue
         try:
             change = _daily_change(symbol, ticker)
             if change is None:
+                errors.append((symbol, "24h percentage change unavailable"))
                 continue
             if direction == "BUY" and change <= 0:
                 continue
