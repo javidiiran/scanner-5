@@ -168,6 +168,30 @@ def save_state(candidate):
         exclusion_times.update(latest.get("excluded_symbols_at_ms",{}))
         merged["excluded_symbols_at_ms"]=exclusion_times
 
+        # A removal callback racing the end of a scan must suppress any signal
+        # emitted after that symbol was explicitly removed from the basket.
+        history=merged.get("daily_signal_history",[])
+        if isinstance(history,list):
+            kept=[]
+            for item in history:
+                try:
+                    removed_at=int(exclusion_times.get(str(item.get("symbol","")).upper(),0) or 0)
+                    signal_at=int(item.get("signal_time_ms",0) or 0)
+                    if removed_at and signal_at>=removed_at:
+                        continue
+                except Exception:
+                    pass
+                kept.append(item)
+            merged["daily_signal_history"]=kept
+        pending=merged.get("pending_signal_report",[])
+        if isinstance(pending,list):
+            merged["pending_signal_report"]=[
+                item for item in pending
+                if int(item.get("signal_time_ms",0) or 0) <
+                   int(exclusion_times.get(str(item.get("symbol","")).upper(),0) or 0)
+                or not int(exclusion_times.get(str(item.get("symbol","")).upper(),0) or 0)
+            ]
+
         # A clear-history action during a scan must not be undone by stale state.
         candidate_clear=int(candidate.get("daily_history_clear_at_ms",0) or 0)
         latest_clear=int(latest.get("daily_history_clear_at_ms",0) or 0)
@@ -1067,6 +1091,18 @@ def run(manual_report=False,status_report=False):
     })
     state=save_state(state)
     basket=state.get("last_basket",basket)
+    exclusion_times=state.get("excluded_symbols_at_ms",{})
+    filtered_signals=[]
+    for item in signals:
+        removed_at=int(exclusion_times.get(str(item.get("symbol","")).upper(),0) or 0)
+        if not removed_at or int(item.get("signal_time_ms",0) or 0)<removed_at:
+            filtered_signals.append(item)
+    if len(filtered_signals)!=len(signals):
+        filter_report["signals_suppressed_by_removal"]=len(signals)-len(filtered_signals)
+        signals=filtered_signals
+        state["last_signals_count"]=len(signals)
+        state["last_filter_report"]=filter_report
+        state=save_state(state)
 
     if signals or status_report:
         cycle_id=datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S_%f")+f"-{os.getpid()}"
