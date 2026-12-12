@@ -798,7 +798,8 @@ def build_message(signals,state,tickers,manual=False,btc_context=None,basket=Non
                 ("sqzmom_15m","۲) الگوی قله/دره چهار میله آخر SQZMOM پانزده‌دقیقه‌ای"),
                 ("impulse_signal_slope_5m","۳) هم‌جهتی شیب خط سیگنال Impulse MACD پنج‌دقیقه‌ای"),
                 ("impulse_pivot_1m","۴) چرخش خط سیگنال Impulse MACD یک‌دقیقه‌ای در مهلت ۳۰ دقیقه"),
-            )            if isinstance(funnel,dict):
+            )
+            if isinstance(funnel,dict):
                 for key,label in labels:
                     row=funnel.get(key,{})
                     lines.append(
