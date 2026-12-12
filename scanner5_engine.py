@@ -348,23 +348,27 @@ def _btc_smc_confirmation(candles_15m, direction, cross_confirmed_ms=None):
             "confirmation_type": "preexisting_aligned_box",
         }
 
-    # A box formed after the cross must first close, then be broken by a
-    # subsequent closed 15m candle in the signal direction.
-    if int(latest.time) <= created_time:
-        return None
-    if direction == "BUY":
-        crossed = previous.close <= box_high and latest.close > box_high
-    else:
-        crossed = previous.close >= box_low and latest.close < box_low
-    if not crossed:
+    # A box formed after the cross must close, and a closed 15m candle
+    # from its creation candle onward must break its boundary in signal direction.
+    breakout = None
+    for index in range(max(1, int(ob.created_index)), len(candles_15m)):
+        previous, current = candles_15m[index-1], candles_15m[index]
+        if direction == "BUY":
+            crossed = previous.close <= box_high and current.close > box_high
+        else:
+            crossed = previous.close >= box_low and current.close < box_low
+        if crossed:
+            breakout = current
+            break
+    if breakout is None:
         return None
     return {
         "bias": int(ob.bias), "kind": kind,
         "created_time": created_time,
         "box_confirmed_ms": box_confirmed_ms,
         "box_low": float(box_low), "box_high": float(box_high),
-        "breakout_candle_time": int(latest.time),
-        "breakout_close": float(latest.close),
+        "breakout_candle_time": int(breakout.time),
+        "breakout_close": float(breakout.close),
         "confirmation_type": "new_box_breakout",
     }
 
