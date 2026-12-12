@@ -341,14 +341,15 @@ def run_engine_cycle(state, tickers=None):
     counts["impulse_signal_slope_5m"]["rejected"] = counts["impulse_signal_slope_5m"]["entered"]-counts["impulse_signal_slope_5m"]["passed"]
     current = next_symbols
 
-    # Stage 4: wait for a 1m Impulse Signal-line pivot, with a 30m clock
-    # measured from this asset's first inclusion in the current basket.
+    # Stage 4: wait for a 1m Impulse Signal-line pivot. The 30m clock is
+    # checked after candle retrieval, and the signal price is fetched live
+    # only when the pivot is confirmed.
     signals = []
     next_symbols = []
     for symbol in current:
         item = results[symbol]
         counts["impulse_pivot_1m"]["entered"] += 1
-        elapsed = max(0, now_ms-int(item["basket_entered_at_ms"]))
+        entered_at_ms = int(item["basket_entered_at_ms"])
         error = None
         try:
             candles = sc.fetch_candles(symbol, "1m")
@@ -360,22 +361,51 @@ def run_engine_cycle(state, tickers=None):
             pattern = False
             last_four = []
             error = str(exc)
-        if error:
-            stage_data_errors += 1
+        confirmation_time_ms = int(time.time() * 1000)
+        elapsed = max(0, confirmation_time_ms-entered_at_ms)
         within_window = elapsed < FINAL_WINDOW_MS
-        passed = within_window and pattern
-        _stage_record(item, "impulse_pivot_1m", passed,
-                      elapsed_ms=elapsed, remaining_ms=max(0, FINAL_WINDOW_MS-elapsed),
-                      last_four=last_four, error=error,
-                      reason=("expired" if not within_window else "data_error" if error else "pivot_not_confirmed" if not pattern else "confirmed"))
+
+        live_ticker = None
+        signal_price = None
+        price_error = None
+        if within_window and pattern and not error:
+            try:
+                latest_tickers = sc.get_tickers(symbol)
+                live_ticker = latest_tickers.get(symbol, {})
+                signal_price = sc.ticker_price(live_ticker)
+                if signal_price is None:
+                    price_error = "latest Futures last-trade price unavailable"
+            except Exception as exc:
+                price_error = str(exc)
+            # Include the live ticker request in the 30m deadline.
+            confirmation_time_ms = int(time.time() * 1000)
+            elapsed = max(0, confirmation_time_ms-entered_at_ms)
+            within_window = elapsed < FINAL_WINDOW_MS
+
+        if error or price_error:
+            stage_data_errors += 1
+        passed = within_window and pattern and not error and signal_price is not None
+        _stage_record(
+            item, "impulse_pivot_1m", passed,
+            elapsed_ms=elapsed,
+            remaining_ms=max(0, FINAL_WINDOW_MS-elapsed),
+            last_four=last_four,
+            error=error or price_error,
+            reason=(
+                "expired" if not within_window else
+                "data_error" if error else
+                "signal_price_unavailable" if price_error or (pattern and signal_price is None) else
+                "pivot_not_confirmed" if not pattern else
+                "confirmed"
+            ),
+        )
         if passed:
             counts["impulse_pivot_1m"]["passed"] += 1
             item["confirmed"] = True
-            item["price"] = sc.ticker_price(tickers.get(symbol, {}))
-            if item["price"] is None and candles:
-                item["price"] = candles[-1].close
-            item["signal_time_ms"] = int(time.time()*1000)
-            item["signal_price"] = item["price"]
+            item["price"] = signal_price
+            item["signal_time_ms"] = confirmation_time_ms
+            item["signal_price"] = signal_price
+            item["signal_price_last_time"] = live_ticker.get("lastTime")
             item["cross_time_ms"] = int(gate["cross"]["time"])
             item["btc_cross_confirmed_ms"] = gate["cross_confirmed_ms"]
             item["btc_smc"] = gate["btc_smc"]
