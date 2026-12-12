@@ -236,10 +236,15 @@ def run_engine_cycle(state, tickers=None):
     for symbol in current:
         item = results[symbol]
         counts["macd_1h"]["entered"] += 1
-        candles = sc.fetch_candles(symbol, "1h")
-        actual = _regular_macd_direction(candles)
+        error = None
+        try:
+            candles = sc.fetch_candles(symbol, "1h")
+            actual = _regular_macd_direction(candles)
+        except Exception as exc:
+            actual = None
+            error = str(exc)
         passed = actual == direction
-        _stage_record(item, "macd_1h", passed, observed=actual)
+        _stage_record(item, "macd_1h", passed, observed=actual, error=error)
         if passed:
             counts["macd_1h"]["passed"] += 1
             next_symbols.append(symbol)
@@ -251,11 +256,17 @@ def run_engine_cycle(state, tickers=None):
     for symbol in current:
         item = results[symbol]
         counts["sqzmom_15m"]["entered"] += 1
-        candles = sc.fetch_candles(symbol, "15m")
-        histogram = sqzmom_histogram(candles)
-        pattern = _pivot_pattern(histogram[-4:], direction)
-        _stage_record(item, "sqzmom_15m", pattern,
-                      last_four=histogram[-4:] if len(histogram) >= 4 else [])
+        error = None
+        try:
+            candles = sc.fetch_candles(symbol, "15m")
+            histogram = sqzmom_histogram(candles)
+            pattern = _pivot_pattern(histogram[-4:], direction)
+            last_four = histogram[-4:] if len(histogram) >= 4 else []
+        except Exception as exc:
+            pattern = False
+            last_four = []
+            error = str(exc)
+        _stage_record(item, "sqzmom_15m", pattern, last_four=last_four, error=error)
         if pattern:
             counts["sqzmom_15m"]["passed"] += 1
             next_symbols.append(symbol)
@@ -268,11 +279,16 @@ def run_engine_cycle(state, tickers=None):
     for symbol in current:
         item = results[symbol]
         counts["impulse_signal_slope_5m"]["entered"] += 1
-        candles = sc.fetch_candles(symbol, "5m")
-        line = _impulse_signal_line(candles)
-        slope = (1 if line[-1] > line[-2] else -1 if line[-1] < line[-2] else 0) if len(line) >= 2 and line[-1] is not None and line[-2] is not None else 0
+        error = None
+        try:
+            candles = sc.fetch_candles(symbol, "5m")
+            line = _impulse_signal_line(candles)
+            slope = (1 if line[-1] > line[-2] else -1 if line[-1] < line[-2] else 0) if len(line) >= 2 and line[-1] is not None and line[-2] is not None else 0
+        except Exception as exc:
+            slope = 0
+            error = str(exc)
         passed = slope == expected
-        _stage_record(item, "impulse_signal_slope_5m", passed, slope=slope)
+        _stage_record(item, "impulse_signal_slope_5m", passed, slope=slope, error=error)
         if passed:
             counts["impulse_signal_slope_5m"]["passed"] += 1
             next_symbols.append(symbol)
@@ -287,15 +303,23 @@ def run_engine_cycle(state, tickers=None):
         item = results[symbol]
         counts["impulse_pivot_1m"]["entered"] += 1
         elapsed = max(0, now_ms-int(item["basket_entered_at_ms"]))
-        candles = sc.fetch_candles(symbol, "1m")
-        line = _impulse_signal_line(candles)
-        pattern = _pivot_pattern(line[-4:], direction)
+        error = None
+        try:
+            candles = sc.fetch_candles(symbol, "1m")
+            line = _impulse_signal_line(candles)
+            pattern = _pivot_pattern(line[-4:], direction)
+            last_four = line[-4:] if len(line) >= 4 else []
+        except Exception as exc:
+            candles = []
+            pattern = False
+            last_four = []
+            error = str(exc)
         within_window = elapsed < FINAL_WINDOW_MS
         passed = within_window and pattern
         _stage_record(item, "impulse_pivot_1m", passed,
                       elapsed_ms=elapsed, remaining_ms=max(0, FINAL_WINDOW_MS-elapsed),
-                      last_four=line[-4:] if len(line) >= 4 else [],
-                      reason=("expired" if not within_window else "pivot_not_confirmed" if not pattern else "confirmed"))
+                      last_four=last_four, error=error,
+                      reason=("expired" if not within_window else "data_error" if error else "pivot_not_confirmed" if not pattern else "confirmed"))
         if passed:
             counts["impulse_pivot_1m"]["passed"] += 1
             item["confirmed"] = True
