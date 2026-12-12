@@ -1,0 +1,19 @@
+🔷 Scanner 5 | Kraken Futures | 2026-12-12 20:11:24 Tehran
+
+━━ BTC STATUS ━━
+PF_XBTUSD: صعودی - میانه روند | روزانه +3.04% | ساعتی +0.19% | RSI 1H 67.4 | تقاطع آخر Impulse MACD 1H: جهت BUY | کندل‌های عبوری از تقاطع: 23 (خارج از پنجره)
+   Technical Rating: 5m: ⚪ | 15m: 🟢 | 30m: 🟢 | 1h: 🟢 | 4h: 🟢 | 1d: 🔴
+   Impulse MACD: 5m: SELL | 15m: BUY | 30m: BUY | 1h: BUY | 4h: SELL | 1d: SELL
+
+━━ XAUT / GOLD STATUS ━━
+PF_XAUTUSD: رنج - | روزانه +0.71% | ساعتی -0.02% | RSI 1H 53.5
+   Technical Rating: 5m: 🟢 | 15m: 🟢 | 30m: 🟢 | 1h: 🟢 | 4h: 🔴 | 1d: 🔴
+   Impulse MACD: 5m: SELL | 15m: BUY | 30m: SELL | 1h: N/A | 4h: N/A | 1d: BUY
+
+━━ TOP 10 FUTURES BASKET ━━
+جهت موتور: نامشخص
+شرط BTC: BTC cross is outside the strict five-hour window
+دروازه BTC فعال نیست یا سبد واجد شرایطی پیدا نشد.
+
+━━ NEW SIGNALS ━━
+در این چرخه سیگنال تأییدشده‌ای وجود ندارد.
