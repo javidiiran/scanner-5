@@ -115,6 +115,8 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertTrue(gate["active"])
         self.assertEqual([x["symbol"] for x in basket], ["PF_TEST"])
         self.assertEqual(len(signals), 1)
+        self.assertEqual(signals[0]["signal_price"], 110.0)
+        self.assertEqual(signals[0]["signal_price_last_time"], "2026-12-12T16:00:00.000Z")
         self.assertTrue(funnel["chain_valid"])
         for stage in engine.STAGES:
             self.assertEqual(funnel["funnel"][stage]["entered"], 1)
@@ -132,6 +134,21 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(funnel2["already_signaled_in_basket"], 1)
         self.assertEqual(funnel2["eligible_filter_input"], 0)
         self.assertTrue(funnel2["chain_valid"])
+
+    def test_final_deadline_is_checked_after_one_minute_data_fetch(self):
+        self.patch_market()
+        start_ms = int(time.time() * 1000)
+        entered = start_ms - (engine.FINAL_WINDOW_MS - 1000)
+        state = {"basket_entries":{
+            "PF_TEST":{"entered_at_ms":entered,"direction":"BUY"}
+        }}
+        clock = [start_ms/1000, start_ms/1000, (start_ms+2000)/1000]
+        with patch.object(engine.time, "time", side_effect=clock):
+            _, signals, _, funnel, _ = engine.run_engine_cycle(
+                state, {"PF_TEST":{"last":"110","change24h":10.0}}
+            )
+        self.assertEqual(signals, [])
+        self.assertEqual(funnel["funnel"]["impulse_pivot_1m"]["rejected"], 1)
 
     def test_final_filter_expires_from_individual_basket_entry(self):
         self.patch_market()
@@ -205,6 +222,10 @@ class Scanner5EngineTests(unittest.TestCase):
 
 
 class Scanner5IndicatorTests(unittest.TestCase):
+    def test_signal_price_uses_last_trade_not_mark_price(self):
+        self.assertEqual(scanner.last_trade_price({"last":"101","markPrice":"99"}), 101.0)
+        self.assertIsNone(scanner.last_trade_price({"markPrice":"99"}))
+
     def test_impulse_and_technical_rating_run_on_closed_ohlcv(self):
         candles = sample_candles()
         md, signal = scanner.impulse(candles)
