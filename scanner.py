@@ -192,20 +192,48 @@ def save_state(candidate):
                 or not int(exclusion_times.get(str(item.get("symbol","")).upper(),0) or 0)
             ]
 
-        # A clear-history action during a scan must not be undone by stale state.
-        candidate_clear=int(candidate.get("daily_history_clear_at_ms",0) or 0)
-        latest_clear=int(latest.get("daily_history_clear_at_ms",0) or 0)
-        if latest_clear>candidate_clear:
-            new_after_clear=[]
-            for item in candidate.get("daily_signal_history",[]):
-                try:
-                    if int(item.get("signal_time_ms",0))>latest_clear:
-                        new_after_clear.append(item)
-                except Exception:
-                    continue
-            merged["daily_signal_history"]=list(latest.get("daily_signal_history",[]))+new_after_clear
-            merged["daily_history_clear_at_ms"]=latest_clear
-            merged.pop("pending_signal_report",None)
+        # A clear-today action must remove only that Tehran calendar day,
+        # including signals produced by an in-flight scan before the clear.
+        clear_map={}
+        for source in (candidate,latest):
+            source_map=source.get("daily_history_clear_at_ms_by_date",{})
+            if isinstance(source_map,dict):
+                for day,stamp in source_map.items():
+                    try:
+                        clear_map[str(day)]=max(clear_map.get(str(day),0),int(stamp))
+                    except Exception:
+                        continue
+            legacy_clear=int(source.get("daily_history_clear_at_ms",0) or 0)
+            if legacy_clear:
+                legacy_day=datetime.fromtimestamp(
+                    legacy_clear/1000,tz=timezone.utc
+                ).astimezone(REPORT_TZ).date().isoformat()
+                clear_map[legacy_day]=max(clear_map.get(legacy_day,0),legacy_clear)
+        merged["daily_history_clear_at_ms_by_date"]=clear_map
+        merged["daily_history_clear_at_ms"]=max(
+            int(candidate.get("daily_history_clear_at_ms",0) or 0),
+            int(latest.get("daily_history_clear_at_ms",0) or 0),
+        )
+
+        def before_or_after_day_clear(item):
+            try:
+                stamp=int(item.get("signal_time_ms",0) or 0)
+                day=datetime.fromtimestamp(stamp/1000,tz=timezone.utc).astimezone(REPORT_TZ).date().isoformat()
+                clear_at=int(clear_map.get(day,0) or 0)
+                return not clear_at or stamp>clear_at
+            except Exception:
+                return True
+
+        history=merged.get("daily_signal_history",[])
+        if isinstance(history,list):
+            merged["daily_signal_history"]=[item for item in history if before_or_after_day_clear(item)]
+        pending=merged.get("pending_signal_report",[])
+        if isinstance(pending,list):
+            kept_pending=[item for item in pending if before_or_after_day_clear(item)]
+            if kept_pending:
+                merged["pending_signal_report"]=kept_pending
+            else:
+                merged.pop("pending_signal_report",None)
 
         merged["emitted_cross_keys"]=list(dict.fromkeys(
             list(latest.get("emitted_cross_keys",[]))+list(candidate.get("emitted_cross_keys",[]))
