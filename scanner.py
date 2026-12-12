@@ -203,14 +203,16 @@ def market_metrics_text(symbol,ticker):
             f"ساعتی {fmt_change(metrics['hourly_change'])} | RSI 1H {rsi_text}")
 
 def bitcoin_impulse_context(candles=None):
-    """Snapshot BTC's latest closed 1h Impulse MACD cross and its age."""
+    """Report-only BTC 1h cross context using the same strict five-hour window."""
     cs=candles if candles is not None else fetch_candles("PF_XBTUSD","1h")
     cross=last_closed_cross(cs)
     if not cross:
         return {"cross":None,"direction":None,"age":None,"golden":False}
+    confirmed_ms=int(cross["time"])+INTERVALS["1h"]
+    elapsed=max(0,int(time.time()*1000)-confirmed_ms)
     age=max(0,(len(cs)-1)-cross["index"])
     return {"cross":cross,"direction":cross["direction"],"age":age,
-            "golden":0<=age<=5}
+            "elapsed_ms":elapsed,"golden":elapsed<5*60*60*1000}
 
 def is_golden_signal(direction,btc_context):
     return bool(isinstance(btc_context,dict) and btc_context.get("golden")
@@ -225,7 +227,8 @@ def context_text(symbol,ticker):
         cross=last_closed_cross(cs)
         if cross:
             age=max(0,(len(cs)-1)-cross["index"])
-            validity="در پنجره پنج‌ساعته" if age<=5 else "خارج از پنجره"
+            elapsed=max(0,int(time.time()*1000)-(int(cross["time"])+INTERVALS["1h"]))
+            validity="در پنجره پنج‌ساعته" if elapsed<5*60*60*1000 else "خارج از پنجره"
             cross_status=(f" | تقاطع آخر Impulse MACD 1H: جهت {cross['direction']} | "
                           f"کندل‌های عبوری از تقاطع: {age} ({validity})")
         else:
