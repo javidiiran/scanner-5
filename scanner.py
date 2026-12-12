@@ -1063,7 +1063,7 @@ def run(manual_report=False,status_report=False):
         from scanner5_engine import refresh_basket_snapshot
         state = refresh_basket_snapshot(state)
         state = save_state(state)
-        cycle_id=datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S_%f")+f"-{os.getpid()"
+        cycle_id=datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S_%f")+f"-{os.getpid()}"
         archive_dir=Path(__file__).resolve().parent/"reports"/datetime.now(REPORT_TZ).strftime("%Y/%m/%d")/cycle_id
         archive_dir.mkdir(parents=True,exist_ok=True)
         try:
