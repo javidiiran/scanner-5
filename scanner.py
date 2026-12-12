@@ -870,7 +870,9 @@ def build_message(signals,state,tickers,manual=False,basket=None):
         # scan's sequential filter funnel and per-stage rejections.
         lines.extend(["","━━ LAST CYCLE FILTER RESULTS ━━"])
         lines.append(
-            f"نمادهای اسکن‌شده: {state.get('last_symbols_scanned',0)} | "
+            f"اندازه سبد: {fr.get('basket_size',0) if isinstance(fr,dict) else 0} | "
+            f"قبلاً سیگنال‌شده در همین ورود: {fr.get('already_signaled_in_basket',0) if isinstance(fr,dict) else 0} | "
+            f"ورودی فیلتر اول: {state.get('last_symbols_scanned',0)} | "
             f"خطاهای داده: {state.get('last_data_errors',0)} | "
             f"سیگنال‌های همان چرخه: {state.get('last_signals_count',0)}"
         )
@@ -878,6 +880,8 @@ def build_message(signals,state,tickers,manual=False,basket=None):
         if isinstance(fr,dict) and fr.get("report_version") == "scanner5-four-stage-v1":
             gate=fr.get("gate",{})
             lines.append("دروازه BTC: "+("فعال" if gate.get("active") else str(gate.get("reason","نامشخص"))))
+            if fr.get("market_data_unavailable"):
+                lines.append("داده تیکر بازار در دسترس نبود؛ زمان ورود ارزهای قبلی به سبد حفظ شد.")
             funnel=fr.get("funnel")
             labels=(
                 ("macd_1h","۱) هم‌جهتی MACD یک‌ساعته خود ارز"),
