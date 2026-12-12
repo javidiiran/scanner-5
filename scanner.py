@@ -890,6 +890,11 @@ def build_message(signals,state,tickers,manual=False,basket=None):
             except Exception:
                 continue
         items.sort(key=lambda pair:pair[0])
+        new_engine_count=sum(1 for _,item in items if item.get("engine_version")=="scanner5-basket-pivot-v2")
+        previous_engine_count=len(items)-new_engine_count
+        lines.append(
+            f"سیگنال‌های موتور جدید: {new_engine_count} | سوابق موتور قبلی: {previous_engine_count}"
+        )
         if not items:
             lines.append("امروز هنوز سیگنالی ثبت نشده است.")
         for dt,item in items:
