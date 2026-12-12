@@ -64,6 +64,7 @@ jobs:
               "last_closed_cross": scanner.last_closed_cross,
               "latest_confirmed_smc_box": scanner.latest_confirmed_smc_box,
               "get_instruments": scanner.get_instruments,
+              "get_tickers": scanner.get_tickers,
               "regular_macd": engine._regular_macd_direction,
               "sqzmom": engine.sqzmom_histogram,
               "impulse_line": engine._impulse_signal_line,
@@ -76,6 +77,7 @@ jobs:
               }
               scanner.latest_confirmed_smc_box = lambda cs: {"bias":1}
               scanner.get_instruments = lambda: ["PF_XBTUSD", "PF_XAUTUSD", "PF_TEST"]
+              scanner.get_tickers = lambda symbol=None: {"PF_TEST":{"last":"110","lastTime":"2026-12-12T16:00:00.000Z"}}
               engine._regular_macd_direction = lambda cs: "BUY"
               engine.sqzmom_histogram = lambda cs: [None]*(len(cs)-4)+[4.0,2.0,3.0,5.0]
               engine._impulse_signal_line = lambda cs: [4.0,2.0,3.0,5.0]
@@ -99,6 +101,7 @@ jobs:
               scanner.last_closed_cross = saved["last_closed_cross"]
               scanner.latest_confirmed_smc_box = saved["latest_confirmed_smc_box"]
               scanner.get_instruments = saved["get_instruments"]
+              scanner.get_tickers = saved["get_tickers"]
               engine._regular_macd_direction = saved["regular_macd"]
               engine.sqzmom_histogram = saved["sqzmom"]
               engine._impulse_signal_line = saved["impulse_line"]
