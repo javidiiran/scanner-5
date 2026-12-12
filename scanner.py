@@ -8,7 +8,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import requests
 BASE="https://futures.kraken.com"; INSTRUMENTS=f"{BASE}/derivatives/api/v3/instruments"; TICKERS=f"{BASE}/derivatives/api/v3/tickers"; CHARTS=f"{BASE}/api/charts/v1"
-STATE_PATH=Path(os.getenv("STATE_PATH","state.json")); STATE_KEY="scanner5_v1"; REPORT_TZ=ZoneInfo("Asia/Tehran"); ENGINE_VERSION="scanner5-dual-smc-v4"
+STATE_PATH=Path(os.getenv("STATE_PATH","state.json")); STATE_KEY="scanner5_v1"; REPORT_TZ=ZoneInfo("Asia/Tehran")
 INTERVALS={"1m":60000,"5m":300000,"15m":900000,"30m":1800000,"1h":3600000,"4h":14400000,"1d":86400000}; CANDLE_LIMIT=500; IMPULSE_LENGTH=34; IMPULSE_SIGNAL_LENGTH=9; RSI_LENGTH=14; RSI_SIGNAL_LENGTH=9
 WORKERS=max(4,min(20,int(os.getenv("SCAN_WORKERS","12")))); LOG=logging.getLogger("scanner5"); SESSION=requests.Session()
 SESSION.headers.update({"User-Agent":"Scanner5-Kraken-Futures/1.0","Accept":"application/json"})
@@ -101,9 +101,6 @@ def market_context(candles):
     rv=rsi(closes)[-1];md,sg=impulse(candles);imp="صعودی" if md[-1] is not None and sg[-1] is not None and md[-1]>sg[-1] else "نزولی" if md[-1] is not None and sg[-1] is not None and md[-1]<sg[-1] else "خنثی"
     stage="ابتدای روند" if direction!="رنج" and e20[-1] is not None and e20[-4] is not None and ((direction=="صعودی" and e20[-1]>e20[-4]) or (direction=="نزولی" and e20[-1]<e20[-4])) else "بازار خنثی" if direction=="رنج" else "میانه روند"
     return {"direction":direction,"stage":stage,"rsi":rv,"impulse":imp}
-def emitted_cross_key(symbol,direction,cross_time):
-    return f"{symbol}|{direction}|{int(cross_time)}|{ENGINE_VERSION}"
-
 def load_state():
     try:
         d=json.loads(STATE_PATH.read_text());v=d.get(STATE_KEY,{})
@@ -213,10 +210,6 @@ def bitcoin_impulse_context(candles=None):
     age=max(0,(len(cs)-1)-cross["index"])
     return {"cross":cross,"direction":cross["direction"],"age":age,
             "elapsed_ms":elapsed,"golden":elapsed<5*60*60*1000}
-
-def is_golden_signal(direction,btc_context):
-    return bool(isinstance(btc_context,dict) and btc_context.get("golden")
-                and direction==btc_context.get("direction"))
 
 def context_text(symbol,ticker):
     metrics=market_metrics(symbol,ticker)
@@ -767,8 +760,7 @@ def build_message(signals,state,tickers,manual=False,btc_context=None,basket=Non
                 current=None;movement=None;mark="⚪"
             metrics=market_metrics_text(symbol,tickers.get(symbol,{}))
             movement_text=fmt_change(movement) if movement is not None else "N/A"
-            direction_icon=("🟡" if item.get("golden_time") else
-                             "🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪")
+            direction_icon="🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪"
             lines.append(
                 f"{dt:%H:%M:%S} | {symbol} {direction_icon} {direction} | {metrics} | "
                 f"قیمت سیگنال {fmt_price(item.get('signal_price'))} | "
