@@ -955,15 +955,38 @@ def build_message(signals,state,tickers,manual=False,btc_context=None,basket=Non
         else:
             lines.append("گزارش زنجیره‌ای معتبر برای آخرین چرخه موجود نیست.")
     else:
+        active_basket = basket if isinstance(basket, list) else state.get("last_basket", [])
+        lines.extend(["","━━ TOP 10 FUTURES BASKET ━━"])
+        fr = state.get("last_filter_report") or {}
+        gate = fr.get("gate", {})
+        lines.append("جهت موتور: " + str(fr.get("direction", "نامشخص")))
+        lines.append("شرط BTC: " + ("فعال" if gate.get("active") else str(gate.get("reason", "نامشخص"))))
+        if not active_basket:
+            lines.append("دروازه BTC فعال نیست یا سبد واجد شرایطی پیدا نشد.")
+        for rank, entry in enumerate(active_basket, 1):
+            symbol = entry.get("symbol", "N/A")
+            daily_text = fmt_change(entry.get("daily_change"))
+            try:
+                metrics = market_metrics(symbol, tickers.get(symbol, {}))
+                weekly_cs = fetch_candles(symbol, "1d")
+                weekly = ((weekly_cs[-1].close / weekly_cs[-8].close - 1.0) * 100.0 if len(weekly_cs) >= 8 and weekly_cs[-8].close > 0 else None)
+                hourly = metrics.get("hourly_change")
+                rsi_value = metrics.get("rsi_1h")
+            except Exception:
+                weekly = hourly = rsi_value = None
+            rsi_text = f"{rsi_value:.1f}" if rsi_value is not None else "N/A"
+            entered = int(entry.get("entered_at_ms", 0) or 0)
+            elapsed_min = max(0, int((time.time()*1000-entered)/60000)) if entered else 0
+            lines.append(f"{rank}. 🔵 {symbol} | هفتگی {fmt_change(weekly)} | روزانه {daily_text} | ساعتی {fmt_change(hourly)} | RSI 1H {rsi_text} | زمان حضور در سبد {elapsed_min} دقیقه")
+            lines.extend(report_indicator_lines(symbol))
         lines.extend(["","━━ NEW SIGNALS ━━"])
         if not signals:
             lines.append("در این چرخه سیگنال تأییدشده‌ای وجود ندارد.")
         for item in signals:
             symbol=item.get("symbol","N/A")
             direction=item.get("direction","")
-            golden_signal=item.get("golden_time",is_golden_signal(direction,btc_context))
-            direction_icon="🟡" if golden_signal else "🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪"
-            lines.append(f"🔵 {symbol} {direction_icon} | {market_metrics_text(symbol,tickers.get(symbol,{}))}")
+            direction_icon="🟢" if direction=="BUY" else "🔴" if direction=="SELL" else "⚪"
+            lines.append(f"🔵 {symbol} {direction_icon} {direction} | قیمت صدور {fmt_price(item.get('signal_price'))}")
             lines.extend(report_indicator_lines(symbol))
     return "\n".join(lines)
 
