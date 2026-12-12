@@ -71,8 +71,16 @@ def smma(values,length):
     for i in range(length,len(values)):prev=(prev*(length-1)+values[i])/length;out[i]=prev
     return out
 def zlema(values,length):
-    e1=ema(values,length);e2=ema([float(x) for x in e1],length)
-    return [float(a)+(float(a)-float(b)) for a,b in zip(e1,e2)]
+    """Zero-lag EMA: EMA of the source advanced by its half-period lag."""
+    if not values or length < 1:
+        return [None] * len(values)
+    lag = max(0, (length - 1) // 2)
+    advanced = [
+        float(values[i]) + (float(values[i]) - float(values[i-lag])) if i >= lag
+        else float(values[i])
+        for i in range(len(values))
+    ]
+    return ema(advanced, length)
 def impulse(candles):
     if not candles:return [],[]
     src=[(c.high+c.low+c.close)/3 for c in candles];hi=smma([c.high for c in candles],34);lo=smma([c.low for c in candles],34);mi=zlema(src,34);md=[]
