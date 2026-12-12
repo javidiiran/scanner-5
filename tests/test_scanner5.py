@@ -111,6 +111,34 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(final["passed"], 0)
         self.assertEqual(final["rejected"], 1)
 
+    def test_missing_ticker_snapshot_is_counted_and_fails_closed(self):
+        self.patch_market()
+        _, signals, basket, funnel, _ = engine.run_engine_cycle({}, {})
+        self.assertEqual(signals, [])
+        self.assertEqual(basket, [])
+        self.assertEqual(funnel["ranking_errors"], 1)
+        self.assertEqual(funnel["data_errors"], 1)
+        self.assertTrue(funnel["chain_valid"])
+
+    def test_first_filter_rejection_never_enters_later_filters(self):
+        with patch.object(scanner, "fetch_candles", return_value=self.candles), \
+             patch.object(scanner, "last_closed_cross", return_value={
+                 "direction":"BUY","time":int(time.time()*1000)-2*60*60*1000,
+                 "index":len(self.candles)-1
+             }), \
+             patch.object(scanner, "latest_confirmed_smc_box", return_value={"bias":1}), \
+             patch.object(scanner, "get_instruments", return_value=["PF_XBTUSD","PF_XAUTUSD","PF_TEST"]), \
+             patch.object(engine, "_regular_macd_direction", return_value="SELL"):
+            _, signals, _, funnel, _ = engine.run_engine_cycle(
+                {}, {"PF_TEST":{"last":"110","change24h":10.0}}
+            )
+        self.assertEqual(signals, [])
+        self.assertEqual(funnel["funnel"]["macd_1h"]["entered"], 1)
+        self.assertEqual(funnel["funnel"]["macd_1h"]["rejected"], 1)
+        for stage in engine.STAGES[1:]:
+            self.assertEqual(funnel["funnel"][stage]["entered"], 0)
+        self.assertTrue(funnel["chain_valid"])
+
     def test_remove_persists_exclusion_and_entry_timestamp(self):
         state = {
             "basket_entries": {"PF_TEST": {"entered_at_ms": 123, "direction": "BUY"}},
@@ -124,6 +152,17 @@ class Scanner5EngineTests(unittest.TestCase):
 
 
 class Scanner5IndicatorTests(unittest.TestCase):
+    def test_impulse_and_technical_rating_run_on_closed_ohlcv(self):
+        candles = sample_candles()
+        md, signal = scanner.impulse(candles)
+        self.assertEqual(len(md), len(candles))
+        self.assertEqual(len(signal), len(candles))
+        self.assertIsNotNone(signal[-1])
+        self.assertIn(
+            scanner.calculate_technical_rating(candles),
+            {"BUY", "SELL", "NEUTRAL", "N/A"},
+        )
+
     def test_zlema_is_not_dema_and_uses_half_period_lag(self):
         values = [float(i * i + 3 * i + 7) for i in range(120)]
         length = 34
