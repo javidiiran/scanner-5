@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import scanner
 import scanner5_engine as engine
+from scanner5_continuous import TelegramControl
 
 
 def sample_candles(count=300):
@@ -438,6 +439,67 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertNotIn("PF_TEST", updated["basket_entries"])
         self.assertEqual(updated["last_basket"], [])
         self.assertGreater(updated["excluded_symbols_at_ms"]["PF_TEST"], 0)
+
+
+class Scanner5TelegramBasketRemovalTests(unittest.TestCase):
+    def test_telegram_remove_callback_is_scoped_to_basket_and_direction(self):
+        metrics = {}
+        for i in range(1, 13):
+            metrics[f"PF_UP{i:02d}"] = {
+                "six_hour_change": float(i), "adx": 30.0,
+                "plus_di": 20.0, "minus_di": 5.0,
+                "er": 0.5, "score": float(i), "direction": "BUY",
+            }
+            metrics[f"PF_DOWN{i:02d}"] = {
+                "six_hour_change": -float(i), "adx": 30.0,
+                "plus_di": 5.0, "minus_di": 20.0,
+                "er": -0.5, "score": float(i), "direction": "SELL",
+            }
+        state = {
+            "btc_scan_lifecycle": {"direction": "BUY", "cross_time_ms": 123},
+            "six_hour_universe_cache": {
+                "complete": True, "bucket_start_ms": 600000, "metrics": metrics,
+            },
+        }
+        engine.refresh_basket_snapshot(state)
+        control = TelegramControl.__new__(TelegramControl)
+        control.chat = "12345"
+        control.state_dirty = SimpleNamespace(set=lambda: None)
+        update = {
+            "callback_query": {
+                "id": "callback-1",
+                "data": "s5_remove:6H_MOVERS:BUY:PF_UP12",
+                "message": {"chat": {"id": 12345}},
+            }
+        }
+
+        def apply_update(mutator):
+            return mutator(state)
+
+        with patch.object(scanner, "update_state_document", side_effect=apply_update), \
+             patch.object(control, "api") as telegram_api:
+            control.handle(update)
+
+        self.assertEqual(
+            state["basket_exclusions"]["6H_MOVERS"]["BUY"], ["PF_UP12"]
+        )
+        self.assertNotIn(
+            "PF_UP12", [row["symbol"] for row in state["last_baskets"]["movers"]]
+        )
+        self.assertEqual(
+            state["last_baskets"]["movers"][-1]["symbol"], "PF_UP02"
+        )
+        self.assertEqual(
+            [row["symbol"] for row in state["last_baskets"]["adx_er"]],
+            [f"PF_UP{i:02d}" for i in range(12, 2, -1)],
+        )
+        telegram_api.assert_any_call(
+            "sendMessage",
+            {
+                "chat_id": "12345",
+                "text": "PF_UP12 از سبد 6H_MOVERS در جهت BUY حذف شد؛ رتبه بعدی همان سبد و همان جهت جایگزین می‌شود. سبد دیگر و جهت مخالف تغییر نمی‌کنند.",
+            },
+        )
 
 
 class Scanner5IndicatorTests(unittest.TestCase):
