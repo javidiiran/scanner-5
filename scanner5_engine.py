@@ -201,6 +201,9 @@ def run_engine_cycle(state, tickers=None):
         state["last_filter_report"] = summary
         state["last_basket"] = []
         state["basket_entries"] = {}
+        state["last_data_errors"] = 0
+        state["last_symbols_scanned"] = 0
+        state["last_signals_count"] = 0
         return state, [], [], summary, gate_report
 
     direction = gate["direction"]
