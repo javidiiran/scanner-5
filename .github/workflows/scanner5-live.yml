@@ -91,7 +91,7 @@ jobs:
               tickers = {"PF_TEST":{"last":"110","open24h":"100"}}
               state1, signals1, basket1, funnel1, gate1 = engine.run_engine_cycle({}, tickers)
               assert gate1["active"] and len(basket1)==1 and len(signals1)==1
-          assert basket1[0]["basket_sources"] == ["6H_MOVERS", "6H_ADX_ER"]
+              assert basket1[0]["basket_sources"] == ["6H_MOVERS", "6H_ADX_ER"]
               assert all(funnel1["funnel"][name]["entered"]==1 for name in engine.STAGES)
               assert all(funnel1["funnel"][name]["passed"]==1 for name in engine.STAGES)
               assert funnel1["chain_valid"] is True
