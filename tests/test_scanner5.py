@@ -238,6 +238,41 @@ class Scanner5ArchiveTests(unittest.TestCase):
 
 
 class Scanner5StateTests(unittest.TestCase):
+    def test_date_scoped_clear_keeps_previous_days_and_post_clear_signals(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "state.json"
+            original_path, original_lock = scanner.STATE_PATH, scanner.STATE_LOCK_PATH
+            scanner.STATE_PATH = path
+            scanner.STATE_LOCK_PATH = path.with_suffix(".json.lock")
+            try:
+                now_ms = int(time.time() * 1000)
+                today = time.strftime("%Y-%m-%d", time.gmtime(now_ms / 1000 + 3.5 * 3600))
+                yesterday_ms = now_ms - 24 * 60 * 60 * 1000
+                state = {
+                    "daily_history_clear_at_ms_by_date": {today: now_ms},
+                    "daily_signal_history": [],
+                }
+                path.write_text(
+                    __import__("json").dumps({"scanner5_v1": state}),
+                    encoding="utf-8",
+                )
+                stale = {
+                    "daily_signal_history": [
+                        {"symbol":"PF_YESTERDAY","signal_time_ms":yesterday_ms},
+                        {"symbol":"PF_CLEARED","signal_time_ms":now_ms-1000},
+                        {"symbol":"PF_AFTER_CLEAR","signal_time_ms":now_ms+1000},
+                    ],
+                }
+                merged = scanner.save_state(stale)
+                self.assertEqual(
+                    [x["symbol"] for x in merged["daily_signal_history"]],
+                    ["PF_YESTERDAY", "PF_AFTER_CLEAR"],
+                )
+            finally:
+                scanner.STATE_PATH = original_path
+                scanner.STATE_LOCK_PATH = original_lock
+
+
     def test_save_state_merges_concurrent_removal_and_history_clear(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "state.json"
