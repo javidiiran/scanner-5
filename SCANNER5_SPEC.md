@@ -47,7 +47,7 @@ No RSI slope, SMC filter on individual altcoins, anti-contact filter, ADX/ER, Te
 - Manual report shows today's Tehran-time signal history, original entry price/time, current price, movement in signal direction, and the real last-completed-cycle four-stage funnel table.
 - Telegram remove buttons on basket reports persistently exclude a selected symbol.
 - The daily aggregate report runs at 23:50 Asia/Tehran and is marked delivered only after successful Telegram delivery.
-- The clear-history control clears only daily signal history; it does not erase the permanent symbol-exclusion list or engine state.
+- The CLEAR TODAY control removes only signals from the current Tehran calendar day and today's pending alert payload; older days, permanent symbol exclusions, emitted-signal dedupe keys, engine state and archived daily packages remain intact.
 
 ## Charts
 Five panels:
