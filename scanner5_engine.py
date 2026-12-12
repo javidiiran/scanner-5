@@ -9,6 +9,9 @@ import scanner as sc
 
 ENGINE_VERSION = "scanner5-basket-pivot-v2"
 BASKET_SIZE = 10
+SIX_HOUR_MS = 6 * 60 * 60 * 1000
+SIX_HOUR_BATCH_SIZE = 6
+SIX_HOUR_CACHE_RETRIES = 3
 FINAL_WINDOW_MS = 30 * 60 * 1000
 BTC_WINDOW_MS = 5 * 60 * 60 * 1000
 STAGES = ("macd_1h", "sqzmom_15m", "impulse_signal_slope_5m", "impulse_pivot_1m")
@@ -28,31 +31,206 @@ def _num(value):
         return None
 
 
-def _ticker_24h_change(ticker, current):
-    # Kraken Futures v3 defines change24h as a percentage value (not a fraction).
-    for key in ("change24h", "change24hPercent", "percentageChange", "changePercentage", "change24hPct"):
-        value = _num(ticker.get(key))
-        if value is not None:
-            return value
-    opening = None
-    for key in ("open24h", "openPrice24h", "open"):
-        opening = _num(ticker.get(key))
-        if opening and opening > 0:
-            break
-    if opening and current and current > 0:
-        return (current / opening - 1.0) * 100.0
-    return None
+def _aggregate_six_hour_candles(hourly_candles, now_ms=None):
+    """Aggregate complete UTC-aligned groups of six closed 1h candles."""
+    now_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    grouped = {}
+    for candle in hourly_candles:
+        stamp = int(candle.time)
+        if stamp % 3_600_000:
+            continue
+        bucket = (stamp // SIX_HOUR_MS) * SIX_HOUR_MS
+        if bucket + SIX_HOUR_MS > now_ms:
+            continue
+        grouped.setdefault(bucket, {})[stamp] = candle
+    output = []
+    for bucket in sorted(grouped):
+        hours = grouped[bucket]
+        expected = [bucket + i * 3_600_000 for i in range(6)]
+        if any(stamp not in hours for stamp in expected):
+            continue
+        bars = [hours[stamp] for stamp in expected]
+        output.append(sc.Candle(
+            bucket, bars[0].open, max(x.high for x in bars),
+            min(x.low for x in bars), bars[-1].close,
+            sum(x.volume for x in bars),
+        ))
+    return output
 
 
-def _daily_change(symbol, ticker):
-    current = sc.ticker_price(ticker)
-    value = _ticker_24h_change(ticker, current)
-    if value is not None:
-        return value
-    # The Futures ticker contract supplies change24h/open24h. Do not fan out
-    # one candle request per market when the shared ticker snapshot is missing.
-    return None
+def _adx_er_metrics(candles, length=14):
+    """Return Wilder ADX/DI and signed Kaufman ER from closed 6h bars."""
+    n = len(candles)
+    if n < 2 * length + 1:
+        return None
+    plus_dm = [0.0] * n
+    minus_dm = [0.0] * n
+    tr = [0.0] * n
+    for i in range(1, n):
+        up = candles[i].high - candles[i-1].high
+        down = candles[i-1].low - candles[i].low
+        plus_dm[i] = up if up > down and up > 0 else 0.0
+        minus_dm[i] = down if down > up and down > 0 else 0.0
+        tr[i] = max(
+            candles[i].high-candles[i].low,
+            abs(candles[i].high-candles[i-1].close),
+            abs(candles[i].low-candles[i-1].close),
+        )
+    sm_tr = [None] * n
+    sm_plus = [None] * n
+    sm_minus = [None] * n
+    first = length
+    sm_tr[first] = sum(tr[1:first+1])
+    sm_plus[first] = sum(plus_dm[1:first+1])
+    sm_minus[first] = sum(minus_dm[1:first+1])
+    for i in range(first+1, n):
+        sm_tr[i] = sm_tr[i-1] - sm_tr[i-1]/length + tr[i]
+        sm_plus[i] = sm_plus[i-1] - sm_plus[i-1]/length + plus_dm[i]
+        sm_minus[i] = sm_minus[i-1] - sm_minus[i-1]/length + minus_dm[i]
+    dx = [None] * n
+    pdi = [None] * n
+    mdi = [None] * n
+    for i in range(first, n):
+        if not sm_tr[i]:
+            continue
+        pdi[i] = 100.0 * sm_plus[i] / sm_tr[i]
+        mdi[i] = 100.0 * sm_minus[i] / sm_tr[i]
+        denom = pdi[i] + mdi[i]
+        dx[i] = 100.0 * abs(pdi[i]-mdi[i]) / denom if denom else 0.0
+    seed = 2*length-1
+    if any(v is None for v in dx[first:seed+1]):
+        return None
+    adx = sum(dx[first:seed+1]) / length
+    for i in range(seed+1, n):
+        adx = (adx*(length-1)+dx[i])/length
+    net = candles[-1].close-candles[-1-length].close
+    path = sum(abs(candles[i].close-candles[i-1].close)
+               for i in range(n-length, n))
+    er = net/path if path > 0 else 0.0
+    plus_now = float(pdi[-1] or 0.0)
+    minus_now = float(mdi[-1] or 0.0)
+    direction = (
+        "BUY" if er > 0 and plus_now > minus_now else
+        "SELL" if er < 0 and minus_now > plus_now else None
+    )
+    return {
+        "adx": float(adx), "plus_di": plus_now, "minus_di": minus_now,
+        "er": float(er), "score": float(adx * abs(er)),
+        "direction": direction,
+    }
 
+
+def _six_hour_metrics(candles_6h):
+    if len(candles_6h) < 2:
+        return None
+    previous = candles_6h[-2].close
+    current = candles_6h[-1].close
+    if previous <= 0:
+        return None
+    change = (current / previous - 1.0) * 100.0
+    trend = _adx_er_metrics(candles_6h)
+    if trend is None:
+        return None
+    return {"six_hour_change": float(change), **trend}
+
+
+def _refresh_six_hour_universe(state, excluded):
+    """Refresh six-hour closed-candle metrics in small batches, cached per UTC 6h bar."""
+    now_ms = int(time.time() * 1000)
+    bucket_start = (now_ms // SIX_HOUR_MS) * SIX_HOUR_MS - SIX_HOUR_MS
+    universe = [
+        symbol for symbol in sc.get_instruments()
+        if symbol not in ("PF_XBTUSD", "PF_XAUTUSD") and symbol not in excluded
+    ]
+    cache = state.get("six_hour_universe_cache")
+    if not isinstance(cache, dict) or int(cache.get("bucket_start_ms", 0) or 0) != bucket_start:
+        cache = {
+            "bucket_start_ms": bucket_start,
+            "metrics": {},
+            "pending": list(universe),
+            "attempts": {},
+            "failed": [],
+            "complete": False,
+        }
+    else:
+        metrics = cache.setdefault("metrics", {})
+        pending = cache.setdefault("pending", [])
+        queued = set(pending)
+        for symbol in universe:
+            if symbol not in metrics and symbol not in queued and symbol not in cache.get("failed", []):
+                pending.append(symbol)
+                queued.add(symbol)
+
+    metrics = cache.setdefault("metrics", {})
+    pending = cache.setdefault("pending", [])
+    attempts = cache.setdefault("attempts", {})
+    failed = cache.setdefault("failed", [])
+    batch = pending[:SIX_HOUR_BATCH_SIZE]
+    del pending[:len(batch)]
+    errors = 0
+    for symbol in batch:
+        try:
+            hourly = sc.fetch_candles(symbol, "1h")
+            six_hour = _aggregate_six_hour_candles(hourly, now_ms)
+            result = _six_hour_metrics(six_hour)
+            if result is None:
+                raise ValueError("insufficient closed 6h candles for ADX(14)/ER(14)")
+            metrics[symbol] = result
+            attempts.pop(symbol, None)
+        except Exception as exc:
+            errors += 1
+            count = int(attempts.get(symbol, 0) or 0) + 1
+            attempts[symbol] = count
+            if count < SIX_HOUR_CACHE_RETRIES:
+                pending.append(symbol)
+            else:
+                failed.append(symbol)
+                LOG = getattr(sc, "LOG", None)
+                if LOG:
+                    LOG.warning("Six-hour ranking data unavailable for %s after %d attempts: %s",
+                                symbol, count, exc)
+    cache["complete"] = not pending
+    cache["last_batch_at_ms"] = now_ms
+    cache["last_batch_errors"] = errors
+    cache["failed"] = sorted(set(failed))
+    state["six_hour_universe_cache"] = cache
+    return cache
+
+
+def _select_allowed_baskets(direction, metrics, excluded):
+    movers = []
+    adx_er = []
+    for symbol, values in metrics.items():
+        if symbol in excluded or not isinstance(values, dict):
+            continue
+        change = _num(values.get("six_hour_change"))
+        score = _num(values.get("score"))
+        er = _num(values.get("er"))
+        adx = _num(values.get("adx"))
+        if change is not None:
+            if direction == "BUY" and change > 0:
+                movers.append((symbol, change, values))
+            elif direction == "SELL" and change < 0:
+                movers.append((symbol, change, values))
+        if (values.get("direction") == direction and score is not None
+                and er is not None and adx is not None):
+            adx_er.append((symbol, score, values))
+    movers.sort(key=lambda x: x[1], reverse=(direction == "BUY"))
+    adx_er.sort(key=lambda x: x[1], reverse=True)
+    return movers[:BASKET_SIZE], adx_er[:BASKET_SIZE]
+
+
+def _new_cycle_result(symbol, metrics, entered_at_ms, direction, sources):
+    return {
+        "symbol": symbol, "direction": direction,
+        "six_hour_change": metrics.get("six_hour_change"),
+        "adx": metrics.get("adx"), "plus_di": metrics.get("plus_di"),
+        "minus_di": metrics.get("minus_di"), "er": metrics.get("er"),
+        "adx_er_score": metrics.get("score"),
+        "basket_sources": list(sources),
+        "basket_entered_at_ms": entered_at_ms,
+        "filter_trace": {}, "confirmed": False,
+    }
 
 def _regular_macd_direction(candles):
     closes = [c.close for c in candles]
