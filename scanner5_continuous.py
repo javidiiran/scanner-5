@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scanner 5 Telegram controls and independent scan/report scheduler."""
 from __future__ import annotations
-import json, logging, os, subprocess, sys, threading, time
+import json, logging, os, signal, subprocess, sys, threading, time
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -280,6 +280,13 @@ def _stop_process(process,label):
 
 def run_session():
     control=TelegramControl()
+    previous_sigterm=signal.getsignal(signal.SIGTERM)
+    previous_sigint=signal.getsignal(signal.SIGINT)
+    def request_shutdown(signum, frame):
+        LOG.warning("Received shutdown signal %s; stopping Scanner 5 cleanly",signum)
+        control.stop.set()
+    signal.signal(signal.SIGTERM,request_shutdown)
+    signal.signal(signal.SIGINT,request_shutdown)
     control.start()
     deadline=time.monotonic()+SESSION_MINUTES*60
     scan_process=None
@@ -364,6 +371,9 @@ def run_session():
         control.stop.set()
         if control.thread:
             control.thread.join(timeout=3)
+        persist_runtime_state(force=True)
+        signal.signal(signal.SIGTERM,previous_sigterm)
+        signal.signal(signal.SIGINT,previous_sigint)
 
 
 if __name__=="__main__":
