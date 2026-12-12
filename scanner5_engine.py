@@ -128,10 +128,10 @@ def _six_hour_metrics(candles_6h):
     if previous <= 0:
         return None
     change = (current / previous - 1.0) * 100.0
+    # A new contract can qualify for the six-hour mover basket before it
+    # has enough history for ADX(14). Keep its return; omit only ADX/ER ranking.
     trend = _adx_er_metrics(candles_6h)
-    if trend is None:
-        return None
-    return {"six_hour_change": float(change), **trend}
+    return {"six_hour_change": float(change), **(trend or {})}
 
 
 def _refresh_six_hour_universe(state, excluded):
