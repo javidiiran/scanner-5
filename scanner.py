@@ -2,13 +2,18 @@
 """Scanner 5: independent Kraken Futures scanner. No orders are ever placed."""
 from __future__ import annotations
 import argparse, concurrent.futures, json, logging, math, os, time
+from contextlib import contextmanager
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows fallback
+    fcntl = None
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import requests
 BASE="https://futures.kraken.com"; INSTRUMENTS=f"{BASE}/derivatives/api/v3/instruments"; TICKERS=f"{BASE}/derivatives/api/v3/tickers"; CHARTS=f"{BASE}/api/charts/v1"
-STATE_PATH=Path(os.getenv("STATE_PATH","state.json")); STATE_KEY="scanner5_v1"; REPORT_TZ=ZoneInfo("Asia/Tehran")
+STATE_PATH=Path(os.getenv("STATE_PATH","state.json")); STATE_KEY="scanner5_v1"; STATE_LOCK_PATH=STATE_PATH.with_suffix(STATE_PATH.suffix+".lock"); REPORT_TZ=ZoneInfo("Asia/Tehran")
 INTERVALS={"1m":60000,"5m":300000,"15m":900000,"30m":1800000,"1h":3600000,"4h":14400000,"1d":86400000}; CANDLE_LIMIT=500; IMPULSE_LENGTH=34; IMPULSE_SIGNAL_LENGTH=9; RSI_LENGTH=14; RSI_SIGNAL_LENGTH=9
 WORKERS=max(4,min(20,int(os.getenv("SCAN_WORKERS","12")))); LOG=logging.getLogger("scanner5"); SESSION=requests.Session()
 SESSION.headers.update({"User-Agent":"Scanner5-Kraken-Futures/1.0","Accept":"application/json"})
@@ -109,16 +114,102 @@ def market_context(candles):
     rv=rsi(closes)[-1];md,sg=impulse(candles);imp="صعودی" if md[-1] is not None and sg[-1] is not None and md[-1]>sg[-1] else "نزولی" if md[-1] is not None and sg[-1] is not None and md[-1]<sg[-1] else "خنثی"
     stage="ابتدای روند" if direction!="رنج" and e20[-1] is not None and e20[-4] is not None and ((direction=="صعودی" and e20[-1]>e20[-4]) or (direction=="نزولی" and e20[-1]<e20[-4])) else "بازار خنثی" if direction=="رنج" else "میانه روند"
     return {"direction":direction,"stage":stage,"rsi":rv,"impulse":imp}
-def load_state():
+@contextmanager
+def _state_lock():
+    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with open(STATE_LOCK_PATH, "a+", encoding="utf-8") as lock_file:
+        if fcntl is not None:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl is not None:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
+def _read_state_document_unlocked():
     try:
-        d=json.loads(STATE_PATH.read_text());v=d.get(STATE_KEY,{})
-        return v if isinstance(v,dict) else {}
-    except Exception:return {}
-def save_state(s):
-    try:d=json.loads(STATE_PATH.read_text())
-    except Exception:d={}
-    if not isinstance(d,dict):d={}
-    d[STATE_KEY]=s;STATE_PATH.parent.mkdir(parents=True,exist_ok=True);tmp=STATE_PATH.with_suffix(".tmp");tmp.write_text(json.dumps(d,ensure_ascii=False,indent=2)+"\n");tmp.replace(STATE_PATH)
+        data=json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data,dict) else {}
+    except Exception:
+        return {}
+
+
+def _write_state_document_unlocked(data):
+    tmp=STATE_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    tmp.replace(STATE_PATH)
+
+
+def read_state_document():
+    with _state_lock():
+        return _read_state_document_unlocked()
+
+
+def update_state_document(mutator):
+    with _state_lock():
+        data=_read_state_document_unlocked()
+        state=data.get(STATE_KEY,{})
+        if not isinstance(state,dict):
+            state={}
+        updated=mutator(dict(state))
+        if not isinstance(updated,dict):
+            raise TypeError("state mutator must return a dictionary")
+        data[STATE_KEY]=updated
+        _write_state_document_unlocked(data)
+        return updated
+
+
+def load_state():
+    data=read_state_document()
+    state=data.get(STATE_KEY,{})
+    return state if isinstance(state,dict) else {}
+
+
+def save_state(candidate):
+    if not isinstance(candidate,dict):
+        raise TypeError("Scanner 5 state must be a dictionary")
+    with _state_lock():
+        data=_read_state_document_unlocked()
+        latest=data.get(STATE_KEY,{})
+        if not isinstance(latest,dict):
+            latest={}
+        merged=dict(candidate)
+
+        # A concurrent Telegram removal must survive a scan that started earlier.
+        excluded=set(candidate.get("excluded_symbols",[])) | set(latest.get("excluded_symbols",[]))
+        merged["excluded_symbols"]=sorted(str(x).upper() for x in excluded)
+        exclusion_times=dict(candidate.get("excluded_symbols_at_ms",{}))
+        exclusion_times.update(latest.get("excluded_symbols_at_ms",{}))
+        merged["excluded_symbols_at_ms"]=exclusion_times
+
+        # A clear-history action during a scan must not be undone by stale state.
+        candidate_clear=int(candidate.get("daily_history_clear_at_ms",0) or 0)
+        latest_clear=int(latest.get("daily_history_clear_at_ms",0) or 0)
+        if latest_clear>candidate_clear:
+            new_after_clear=[]
+            for item in candidate.get("daily_signal_history",[]):
+                try:
+                    if int(item.get("signal_time_ms",0))>latest_clear:
+                        new_after_clear.append(item)
+                except Exception:
+                    continue
+            merged["daily_signal_history"]=list(latest.get("daily_signal_history",[]))+new_after_clear
+            merged["daily_history_clear_at_ms"]=latest_clear
+
+        merged["emitted_cross_keys"]=list(dict.fromkeys(
+            list(latest.get("emitted_cross_keys",[]))+list(candidate.get("emitted_cross_keys",[]))
+        ))[-5000:]
+
+        for symbol in merged["excluded_symbols"]:
+            merged.get("basket_entries",{}).pop(symbol,None)
+        merged["last_basket"]=[
+            item for item in merged.get("last_basket",[])
+            if str(item.get("symbol","")).upper() not in set(merged["excluded_symbols"])
+        ]
+        data[STATE_KEY]=merged
+        _write_state_document_unlocked(data)
+        return merged
 def send_text(message, reply_markup=None):
     token=os.getenv("TELEGRAM_BOT_TOKEN","").strip();chat=os.getenv("TELEGRAM_CHAT_ID","").strip()
     if not token or not chat:
