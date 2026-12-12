@@ -307,6 +307,7 @@ class Scanner5ReportTests(unittest.TestCase):
         self.assertIn("سیگنال‌های موتور جدید: 0 | سوابق موتور قبلی: 0", report)
         self.assertIn("اندازه سبد: 2", report)
         self.assertIn("ورودی فیلتر اول: 1", report)
+        self.assertIn("فیلتر | ورودی | ردشده | خروجی", report)
         self.assertIn("۱) هم‌جهتی MACD یک‌ساعته خود ارز", report)
         self.assertIn("۲) الگوی قله/دره چهار میله آخر SQZMOM", report)
         self.assertIn("۳) هم‌جهتی شیب خط سیگنال", report)
