@@ -57,7 +57,14 @@ Five panels:
 4. 5m Impulse MACD Signal line.
 5. 1m Impulse MACD Signal line, including the final pivot shape.
 
-## Data and execution safety
+## Data, state and execution safety
 - Only fully closed candles are used for all signal calculations.
-- Insufficient or unavailable data fails closed for the affected gate/filter.
+- BTC Impulse MACD must use LazyBear ZLEMA (EMA of the half-period lag-adjusted source), SMMA(34) high/low bands, and SMA(9) signal; it must not substitute DEMA for ZLEMA.
+- The Futures basket uses Kraken's documented `change24h` percentage field, with `last/open24h` as a fallback. Missing ticker snapshots or missing daily change are counted as ranking-data errors and fail closed; the scanner does not fan out one candle request per market to compensate for a missing shared ticker snapshot.
+- Insufficient or unavailable data fails closed for the affected gate/filter and is included in the cycle's data-error count.
+- A symbol that has already emitted a signal for the same direction, basket-entry timestamp and BTC cross is not re-run through the confirmation funnel or emitted again.
+- State writes are atomic and protected by a shared process lock. Telegram removal and clear-history actions are merged into an in-flight scan rather than overwritten by stale state.
+- Daily packages are valid JSON, merged under the same lock, retain existing signals/reports, and include links to chart files under each report's `charts/` folder.
+- A single workflow concurrency group with `cancel-in-progress: true` keeps only one live Scanner 5 workflow active. Shutdown attempts to persist pending state before the session exits.
+- Regression tests cover the four-stage signal path, basket ranking/exclusions, 30-minute expiry, duplicate prevention, LazyBear ZLEMA, state merges and daily-package merging.
 - The scanner never places orders.
