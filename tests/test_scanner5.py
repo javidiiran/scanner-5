@@ -2,6 +2,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import scanner
@@ -65,6 +66,41 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertFalse(engine._pivot_pattern([1, 2, 3, 4], "BUY"))
         self.assertFalse(engine._pivot_pattern([4, 3, 2, 1], "SELL"))
         self.assertFalse(engine._pivot_pattern([1, 2, 3], "BUY"))
+
+    def test_btc_smc_accepts_existing_aligned_box_but_requires_breakout_for_new_box(self):
+        import scanner5_display as display
+        candles = [
+            scanner.Candle(0, 98, 99, 97, 98.5, 1),
+            scanner.Candle(900_000, 99, 100, 98, 99.5, 1),
+            scanner.Candle(1_800_000, 100, 102, 99, 101, 1),
+        ]
+
+        existing = SimpleNamespace(
+            bias=1, created_index=0, bar_high=100, bar_low=98
+        )
+        with patch.object(display, "_smc_build_order_blocks",
+                          side_effect=lambda cs, length, kind, return_latest:
+                          [(kind, existing)] if kind == "internal" else []):
+            result = engine._btc_smc_confirmation(candles, "BUY", 900_000)
+        self.assertEqual(result["confirmation_type"], "preexisting_aligned_box")
+
+        newly_formed = SimpleNamespace(
+            bias=1, created_index=1, bar_high=100, bar_low=98
+        )
+        with patch.object(display, "_smc_build_order_blocks",
+                          side_effect=lambda cs, length, kind, return_latest:
+                          [(kind, newly_formed)] if kind == "internal" else []):
+            result = engine._btc_smc_confirmation(candles, "BUY", 900_000)
+        self.assertEqual(result["confirmation_type"], "new_box_breakout")
+
+        no_breakout_candles = candles[:2] + [
+            scanner.Candle(1_800_000, 99, 100, 98, 99.5, 1)
+        ]
+        with patch.object(display, "_smc_build_order_blocks",
+                          side_effect=lambda cs, length, kind, return_latest:
+                          [(kind, newly_formed)] if kind == "internal" else []):
+            result = engine._btc_smc_confirmation(no_breakout_candles, "BUY", 900_000)
+        self.assertIsNone(result)
 
     def test_btc_gate_waits_for_smc_then_starts_and_ends_own_five_hour_window(self):
         now_ms = int(time.time() * 1000)
