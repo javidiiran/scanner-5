@@ -53,6 +53,54 @@ jobs:
           engine.remove_from_basket(sample, "PF_TEST")
           assert "PF_TEST" in sample["excluded_symbols"]
           assert not sample["basket_entries"] and not sample["last_basket"]
+
+          import time
+          import scanner
+          from scanner import Candle
+          candles = [Candle(i*60000, 100+i*0.01, 101+i*0.01, 99+i*0.01, 100.5+i*0.01, 1000)
+                     for i in range(300)]
+          saved = {
+              "fetch_candles": scanner.fetch_candles,
+              "last_closed_cross": scanner.last_closed_cross,
+              "latest_confirmed_smc_box": scanner.latest_confirmed_smc_box,
+              "get_instruments": scanner.get_instruments,
+              "regular_macd": engine._regular_macd_direction,
+              "sqzmom": engine.sqzmom_histogram,
+              "impulse_line": engine._impulse_signal_line,
+          }
+          try:
+              scanner.fetch_candles = lambda symbol, tf: candles
+              scanner.last_closed_cross = lambda cs: {
+                  "direction":"BUY", "time":int(time.time()*1000)-2*3600000,
+                  "index":len(cs)-1
+              }
+              scanner.latest_confirmed_smc_box = lambda cs: {"bias":1}
+              scanner.get_instruments = lambda: ["PF_XBTUSD", "PF_XAUTUSD", "PF_TEST"]
+              engine._regular_macd_direction = lambda cs: "BUY"
+              engine.sqzmom_histogram = lambda cs: [None]*(len(cs)-4)+[4.0,2.0,3.0,5.0]
+              engine._impulse_signal_line = lambda cs: [4.0,2.0,3.0,5.0]
+              tickers = {"PF_TEST":{"last":"110","open24h":"100"}}
+              state1, signals1, basket1, funnel1, gate1 = engine.run_engine_cycle({}, tickers)
+              assert gate1["active"] and len(basket1)==1 and len(signals1)==1
+              assert all(funnel1["funnel"][name]["entered"]==1 for name in engine.STAGES)
+              assert all(funnel1["funnel"][name]["passed"]==1 for name in engine.STAGES)
+              assert funnel1["chain_valid"] is True
+              expired_state = {"basket_entries":{"PF_TEST":{
+                  "entered_at_ms":int(time.time()*1000)-31*60*1000,"direction":"BUY"
+              }}}
+              state2, signals2, basket2, funnel2, gate2 = engine.run_engine_cycle(expired_state, tickers)
+              assert not signals2
+              assert funnel2["funnel"]["impulse_pivot_1m"]["entered"]==1
+              assert funnel2["funnel"]["impulse_pivot_1m"]["passed"]==0
+              assert funnel2["funnel"]["impulse_pivot_1m"]["rejected"]==1
+          finally:
+              scanner.fetch_candles = saved["fetch_candles"]
+              scanner.last_closed_cross = saved["last_closed_cross"]
+              scanner.latest_confirmed_smc_box = saved["latest_confirmed_smc_box"]
+              scanner.get_instruments = saved["get_instruments"]
+              engine._regular_macd_direction = saved["regular_macd"]
+              engine.sqzmom_histogram = saved["sqzmom"]
+              engine._impulse_signal_line = saved["impulse_line"]
           print("Scanner 5 new engine smoke tests passed")
           PY
       - name: Run Scanner 5 continuous session
