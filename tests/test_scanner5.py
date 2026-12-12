@@ -344,7 +344,9 @@ class Scanner5ReportTests(unittest.TestCase):
              patch.object(scanner, "report_indicator_lines", return_value=[]):
             report = scanner.build_message([], state, {}, manual=True)
         self.assertIn("سیگنال‌های موتور جدید: 0 | سوابق موتور قبلی: 0", report)
-        self.assertIn("اندازه سبد: 2", report)
+        self.assertIn("اجتماع سبدهای مجاز: 2", report)
+        self.assertIn("سبد رشد/افت ۶ساعته: 1", report)
+        self.assertIn("سبد ADX+ER شش‌ساعته: 1", report)
         self.assertIn("ورودی فیلتر اول: 1", report)
         self.assertIn("فیلتر | ورودی | ردشده | خروجی", report)
         self.assertIn("۱) هم‌جهتی MACD یک‌ساعته خود ارز", report)
