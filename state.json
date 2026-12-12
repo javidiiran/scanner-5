@@ -1464,7 +1464,7 @@
       "PF_BCHUSD|BUY|1797001200000",
       "PF_TIAUSD|SELL|1797026400000|scanner5-dual-smc-v4"
     ],
-    "last_cycle_at_ms": 1797095406297,
+    "last_cycle_at_ms": 1797098085418,
     "last_symbols_scanned": 0,
     "last_signals_count": 0,
     "last_data_errors": 0,
@@ -1472,9 +1472,9 @@
       "report_version": "scanner5-four-stage-v1",
       "gate": {
         "active": false,
-        "reason": "BTC cross is outside the strict five-hour window",
+        "reason": "BTC SMC confirmation deadline expired",
         "direction": "BUY",
-        "elapsed_ms": 87006150
+        "elapsed_ms": 89685062
       },
       "basket_size": 0,
       "funnel": {
@@ -1508,6 +1508,13 @@
     "excluded_symbols": [],
     "excluded_symbols_at_ms": {},
     "daily_history_clear_at_ms_by_date": {},
-    "daily_history_clear_at_ms": 0
+    "daily_history_clear_at_ms": 0,
+    "btc_scan_lifecycle": {
+      "status": "expired",
+      "direction": "BUY",
+      "cross_time_ms": 1797004800000,
+      "cross_confirmed_ms": 1797008400000,
+      "confirmation_deadline_ms": 1797026400000
+    }
   }
 }

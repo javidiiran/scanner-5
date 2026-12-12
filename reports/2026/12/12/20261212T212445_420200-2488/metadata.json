@@ -1,0 +1,47 @@
+{
+  "cycle_id": "20261212T212445_420200-2488",
+  "report_type": "automatic",
+  "created_at_tehran": "2026-12-12T21:25:02.376165+03:30",
+  "symbols": [
+    "PF_XBTUSD",
+    "PF_XAUTUSD"
+  ],
+  "signal_count": 0,
+  "signals": [],
+  "basket": [],
+  "filter_report": {
+    "report_version": "scanner5-four-stage-v1",
+    "gate": {
+      "active": false,
+      "reason": "BTC SMC confirmation deadline expired",
+      "direction": "BUY",
+      "elapsed_ms": 89685062
+    },
+    "basket_size": 0,
+    "funnel": {
+      "macd_1h": {
+        "entered": 0,
+        "passed": 0,
+        "rejected": 0
+      },
+      "sqzmom_15m": {
+        "entered": 0,
+        "passed": 0,
+        "rejected": 0
+      },
+      "impulse_signal_slope_5m": {
+        "entered": 0,
+        "passed": 0,
+        "rejected": 0
+      },
+      "impulse_pivot_1m": {
+        "entered": 0,
+        "passed": 0,
+        "rejected": 0
+      }
+    },
+    "final_pass": 0,
+    "confirmed_signals": 0,
+    "chain_valid": true
+  }
+}
