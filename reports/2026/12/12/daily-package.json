@@ -1,6 +1,6 @@
 {
   "date_tehran": "2026-12-12",
-  "updated_at_tehran": "2026-12-12T20:16:13.440268+03:30",
+  "updated_at_tehran": "2026-12-12T20:16:29+03:30",
   "signal_count": 33,
   "signals": [
     {
@@ -77,7 +77,7 @@
       "symbol": "FF_XBTUSD_261225",
       "direction": "SELL",
       "signal_time_ms": 1797022814732,
-      "signal_price": 46419.0,
+      "signal_price": 46419,
       "cross_time_ms": 1797019200000,
       "age": 0,
       "cross_source": "symbol",
@@ -672,7 +672,7 @@
       "symbol": "PF_AAPLXUSD",
       "direction": "BUY",
       "signal_time_ms": 1797059408857,
-      "signal_price": 340.0,
+      "signal_price": 340,
       "cross_time_ms": 1797040800000,
       "age": 4,
       "cross_source": "symbol",
@@ -1057,7 +1057,7 @@
       "symbol": "PF_BONKUSD",
       "direction": "BUY",
       "signal_time_ms": 1797087617780,
-      "signal_price": 1.901e-06,
+      "signal_price": 0.000001901,
       "cross_time_ms": 1797084000000,
       "age": 0,
       "cross_source": "symbol",
