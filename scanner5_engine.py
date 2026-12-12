@@ -29,7 +29,7 @@ def _num(value):
 
 
 def _ticker_24h_change(ticker, current):
-    for key in ("change24hPercent", "percentageChange", "changePercentage", "change24h"):
+    for key in ("change24hPercent", "percentageChange", "changePercentage", "change24hPct"):
         value = _num(ticker.get(key))
         if value is not None:
             # Kraken payloads may expose either percent points or a fraction.
