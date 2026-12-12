@@ -628,5 +628,78 @@ class Scanner5StateTests(unittest.TestCase):
                 scanner.STATE_LOCK_PATH = original_lock
 
 
+class Scanner5BasketSnapshotTests(unittest.TestCase):
+    def test_snapshot_uses_latest_btc_direction_and_sorts_each_basket(self):
+        metrics = {
+            "PF_A": {"six_hour_change": -5.0, "adx": 20.0, "plus_di": 8.0, "minus_di": 18.0, "er": -0.2, "score": 4.0, "direction": "SELL"},
+            "PF_B": {"six_hour_change": -2.0, "adx": 30.0, "plus_di": 7.0, "minus_di": 22.0, "er": -0.5, "score": 15.0, "direction": "SELL"},
+            "PF_C": {"six_hour_change": -8.0, "adx": 25.0, "plus_di": 5.0, "minus_di": 20.0, "er": -0.3, "score": 7.5, "direction": "SELL"},
+            "PF_D": {"six_hour_change": 9.0, "adx": 40.0, "plus_di": 25.0, "minus_di": 5.0, "er": 0.8, "score": 32.0, "direction": "BUY"},
+        }
+        state = {
+            "btc_scan_lifecycle": {"direction": "SELL", "cross_time_ms": 123456},
+            "six_hour_universe_cache": {
+                "complete": True, "bucket_start_ms": 600000,
+                "metrics": metrics,
+            },
+        }
+        engine.refresh_basket_snapshot(state)
+        snapshot = state["last_baskets"]
+        self.assertEqual(snapshot["direction"], "SELL")
+        self.assertEqual(snapshot["cross_time_ms"], 123456)
+        self.assertEqual([x["symbol"] for x in snapshot["movers"]], ["PF_C", "PF_A", "PF_B"])
+        self.assertEqual([x["symbol"] for x in snapshot["adx_er"]], ["PF_B", "PF_C", "PF_A"])
+        self.assertNotIn("PF_D", [x["symbol"] for x in snapshot["movers"] + snapshot["adx_er"]])
+
+    def test_incomplete_cache_does_not_replace_last_complete_basket_snapshot(self):
+        previous = {"direction": "BUY", "movers": [{"symbol": "PF_KEEP"}], "adx_er": []}
+        state = {
+            "btc_scan_lifecycle": {"direction": "SELL", "cross_time_ms": 456},
+            "last_baskets": previous,
+            "six_hour_universe_cache": {
+                "complete": False, "metrics": {
+                    "PF_PARTIAL": {"six_hour_change": -9.0, "direction": "SELL", "score": 9.0, "adx": 20.0, "er": -0.4}
+                },
+            },
+        }
+        engine.refresh_basket_snapshot(state)
+        self.assertEqual(state["last_baskets"], previous)
+
+    def test_remove_from_basket_removes_symbol_from_both_saved_lists(self):
+        state = {
+            "last_basket": [{"symbol": "PF_A"}, {"symbol": "PF_B"}],
+            "last_baskets": {
+                "direction": "BUY",
+                "movers": [{"symbol": "PF_A"}, {"symbol": "PF_B"}],
+                "adx_er": [{"symbol": "PF_B"}, {"symbol": "PF_A"}],
+            },
+        }
+        engine.remove_from_basket(state, "PF_A")
+        self.assertEqual([x["symbol"] for x in state["last_baskets"]["movers"]], ["PF_B"])
+        self.assertEqual([x["symbol"] for x in state["last_baskets"]["adx_er"]], ["PF_B"])
+
+    def test_automatic_report_no_longer_contains_basket_lists(self):
+        with patch.object(scanner, "context_text", return_value="market status"), \\
+             patch.object(scanner, "report_indicator_lines", return_value=[]):
+            report = scanner.build_message(
+                [], {"last_basket": [{"symbol": "PF_HIDDEN"}]}, {},
+                manual=False, basket=[{"symbol": "PF_HIDDEN"}],
+            )
+        self.assertNotIn("ALLOWED FUTURES BASKETS", report)
+        self.assertNotIn("PF_HIDDEN", report)
+
+    def test_manual_report_uses_saved_latest_btc_direction_for_baskets(self):
+        state = {
+            "last_baskets": {"direction": "SELL", "cross_time_ms": 123456},
+            "btc_scan_lifecycle": {"direction": "SELL", "cross_time_ms": 123456},
+            "daily_signal_history": [],
+            "last_filter_report": {"report_version": "scanner5-four-stage-v1", "gate": {"active": False, "reason": "ended"}},
+        }
+        with patch.object(scanner, "context_text", return_value="market status"), \\
+             patch.object(scanner, "report_indicator_lines", return_value=[]):
+            report = scanner.build_message([], state, {}, manual=True)
+        self.assertIn("جهت آخرین تقاطع بیت‌کوین و مبنای سبدها: SELL", report)
+
+
 if __name__ == "__main__":
     unittest.main()
