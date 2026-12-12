@@ -62,7 +62,8 @@ jobs:
           saved = {
               "fetch_candles": scanner.fetch_candles,
               "last_closed_cross": scanner.last_closed_cross,
-              "latest_confirmed_smc_box": scanner.latest_confirmed_smc_box,
+              "btc_smc_confirmation": engine._btc_smc_confirmation,
+              "send_text": scanner.send_text,
               "get_instruments": scanner.get_instruments,
               "get_tickers": scanner.get_tickers,
               "six_hour_cache": engine._refresh_six_hour_universe,
@@ -76,7 +77,8 @@ jobs:
                   "direction":"BUY", "time":int(time.time()*1000)-2*3600000,
                   "index":len(cs)-1
               }
-              scanner.latest_confirmed_smc_box = lambda cs: {"bias":1}
+              engine._btc_smc_confirmation = lambda cs, direction: {"bias":1,"box_low":99.0,"box_high":100.0}
+              scanner.send_text = lambda message: True
               scanner.get_instruments = lambda: ["PF_XBTUSD", "PF_XAUTUSD", "PF_TEST"]
               scanner.get_tickers = lambda symbol=None: {"PF_TEST":{"last":"110","lastTime":"2026-12-12T16:00:00.000Z"}}
               engine._refresh_six_hour_universe = lambda state, excluded: {
@@ -107,7 +109,8 @@ jobs:
           finally:
               scanner.fetch_candles = saved["fetch_candles"]
               scanner.last_closed_cross = saved["last_closed_cross"]
-              scanner.latest_confirmed_smc_box = saved["latest_confirmed_smc_box"]
+              engine._btc_smc_confirmation = saved["btc_smc_confirmation"]
+              scanner.send_text = saved["send_text"]
               scanner.get_instruments = saved["get_instruments"]
               scanner.get_tickers = saved["get_tickers"]
               engine._refresh_six_hour_universe = saved["six_hour_cache"]
