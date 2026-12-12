@@ -869,6 +869,7 @@ def build_message(signals,state,tickers,manual=False,basket=None):
         # The final section of the manual report is always the last completed
         # scan's sequential filter funnel and per-stage rejections.
         lines.extend(["","━━ LAST CYCLE FILTER RESULTS ━━"])
+        fr=state.get("last_filter_report")
         lines.append(
             f"اندازه سبد: {fr.get('basket_size',0) if isinstance(fr,dict) else 0} | "
             f"قبلاً سیگنال‌شده در همین ورود: {fr.get('already_signaled_in_basket',0) if isinstance(fr,dict) else 0} | "
@@ -876,7 +877,6 @@ def build_message(signals,state,tickers,manual=False,basket=None):
             f"خطاهای داده: {state.get('last_data_errors',0)} | "
             f"سیگنال‌های همان چرخه: {state.get('last_signals_count',0)}"
         )
-        fr=state.get("last_filter_report")
         if isinstance(fr,dict) and fr.get("report_version") == "scanner5-four-stage-v1":
             gate=fr.get("gate",{})
             lines.append("دروازه BTC: "+("فعال" if gate.get("active") else str(gate.get("reason","نامشخص"))))
