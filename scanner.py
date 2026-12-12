@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scanner 5: independent Kraken Futures scanner. No orders are ever placed."""
 from __future__ import annotations
-import argparse, concurrent.futures, json, logging, math, os, time
+import argparse, json, logging, math, os, time
 from contextlib import contextmanager
 try:
     import fcntl
@@ -14,8 +14,8 @@ from zoneinfo import ZoneInfo
 import requests
 BASE="https://futures.kraken.com"; INSTRUMENTS=f"{BASE}/derivatives/api/v3/instruments"; TICKERS=f"{BASE}/derivatives/api/v3/tickers"; CHARTS=f"{BASE}/api/charts/v1"
 STATE_PATH=Path(os.getenv("STATE_PATH","state.json")); STATE_KEY="scanner5_v1"; STATE_LOCK_PATH=STATE_PATH.with_suffix(STATE_PATH.suffix+".lock"); REPORT_TZ=ZoneInfo("Asia/Tehran")
-INTERVALS={"1m":60000,"5m":300000,"15m":900000,"30m":1800000,"1h":3600000,"4h":14400000,"1d":86400000}; CANDLE_LIMIT=500; IMPULSE_LENGTH=34; IMPULSE_SIGNAL_LENGTH=9; RSI_LENGTH=14; RSI_SIGNAL_LENGTH=9
-WORKERS=max(4,min(20,int(os.getenv("SCAN_WORKERS","12")))); LOG=logging.getLogger("scanner5"); SESSION=requests.Session()
+INTERVALS={"1m":60000,"5m":300000,"15m":900000,"30m":1800000,"1h":3600000,"4h":14400000,"1d":86400000}; CANDLE_LIMIT=500; IMPULSE_LENGTH=34; IMPULSE_SIGNAL_LENGTH=9; RSI_LENGTH=14
+LOG=logging.getLogger("scanner5"); SESSION=requests.Session()
 SESSION.headers.update({"User-Agent":"Scanner5-Kraken-Futures/1.0","Accept":"application/json"})
 @dataclass(frozen=True)
 class Candle:
@@ -66,9 +66,6 @@ def rsi(closes,length=RSI_LENGTH):
     for i in range(length+1,len(closes)):
         ag=(ag*(length-1)+g[i-1])/length;al=(al*(length-1)+l[i-1])/length;out[i]=50.0 if ag==0 and al==0 else 100.0 if al==0 else 100-100/(1+ag/al)
     return out
-def rsi_signal_line(closes):
-    raw=rsi(closes);valid=[float(x) for x in raw if x is not None];sig=ema(valid,RSI_SIGNAL_LENGTH)
-    return [None]*(len(raw)-len(valid))+sig,raw
 def smma(values,length):
     out=[None]*len(values)
     if len(values)<length:return out
@@ -87,13 +84,13 @@ def zlema(values,length):
     return ema(advanced, length)
 def impulse(candles):
     if not candles:return [],[]
-    src=[(c.high+c.low+c.close)/3 for c in candles];hi=smma([c.high for c in candles],34);lo=smma([c.low for c in candles],34);mi=zlema(src,34);md=[]
+    src=[(c.high+c.low+c.close)/3 for c in candles];hi=smma([c.high for c in candles],IMPULSE_LENGTH);lo=smma([c.low for c in candles],IMPULSE_LENGTH);mi=zlema(src,IMPULSE_LENGTH);md=[]
     for i,v in enumerate(mi):
         if v is None or hi[i] is None or lo[i] is None:md.append(None)
         elif v>hi[i]:md.append(v-hi[i])
         elif v<lo[i]:md.append(v-lo[i])
         else:md.append(0.0)
-    return md,sma(md,9)
+    return md,sma(md,IMPULSE_SIGNAL_LENGTH)
 def last_closed_cross(candles):
     md,sg=impulse(candles)
     for i in range(len(candles)-1,0,-1):
@@ -102,17 +99,6 @@ def last_closed_cross(candles):
         if p<=0<c:return {"direction":"BUY","time":candles[i].time,"index":i}
         if p>=0>c:return {"direction":"SELL","time":candles[i].time,"index":i}
     return None
-def signal_slope(candles):
-    line,_=rsi_signal_line([c.close for c in candles]);v=[float(x) for x in line if x is not None]
-    return 0 if len(v)<2 else 1 if v[-1]>v[-2] else -1 if v[-1]<v[-2] else 0
-def market_context(candles):
-    closes=[c.close for c in candles]
-    if len(closes)<55:return {"direction":"نامشخص","stage":"داده ناکافی","rsi":None,"impulse":"نامشخص"}
-    e20=ema(closes,20);e50=ema(closes,50)
-    direction="صعودی" if closes[-1]>e20[-1] and e20[-1]>e50[-1] else "نزولی" if closes[-1]<e20[-1] and e20[-1]<e50[-1] else "رنج"
-    rv=rsi(closes)[-1];md,sg=impulse(candles);imp="صعودی" if md[-1] is not None and sg[-1] is not None and md[-1]>sg[-1] else "نزولی" if md[-1] is not None and sg[-1] is not None and md[-1]<sg[-1] else "خنثی"
-    stage="ابتدای روند" if direction!="رنج" and e20[-1] is not None and e20[-4] is not None and ((direction=="صعودی" and e20[-1]>e20[-4]) or (direction=="نزولی" and e20[-1]<e20[-4])) else "بازار خنثی" if direction=="رنج" else "میانه روند"
-    return {"direction":direction,"stage":stage,"rsi":rv,"impulse":imp}
 @contextmanager
 def _state_lock():
     STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -301,18 +287,6 @@ def market_metrics_text(symbol,ticker):
     return (f"روزانه {fmt_change(metrics['daily_change'])} | "
             f"ساعتی {fmt_change(metrics['hourly_change'])} | RSI 1H {rsi_text}")
 
-def bitcoin_impulse_context(candles=None):
-    """Report-only BTC 1h cross context using the same strict five-hour window."""
-    cs=candles if candles is not None else fetch_candles("PF_XBTUSD","1h")
-    cross=last_closed_cross(cs)
-    if not cross:
-        return {"cross":None,"direction":None,"age":None,"golden":False}
-    confirmed_ms=int(cross["time"])+INTERVALS["1h"]
-    elapsed=max(0,int(time.time()*1000)-confirmed_ms)
-    age=max(0,(len(cs)-1)-cross["index"])
-    return {"cross":cross,"direction":cross["direction"],"age":age,
-            "elapsed_ms":elapsed,"golden":elapsed<5*60*60*1000}
-
 def context_text(symbol,ticker):
     metrics=market_metrics(symbol,ticker)
     cs=metrics["candles"]
@@ -330,7 +304,6 @@ def context_text(symbol,ticker):
             cross_status=" | تقاطع آخر Impulse MACD 1H: یافت نشد"
     return f"{symbol}: {compact_hourly_market_label(phase)} | {market_metrics_text(symbol,ticker)}{cross_status}"
 ADX_LENGTH=14
-EXHAUSTION_RSI_LENGTH=14
 rsi_values = rsi
 
 def rolling_extreme(values: list[float], length: int, highest: bool) -> list[float | None]:
@@ -823,8 +796,7 @@ def report_indicator_lines(symbol):
         "   Impulse MACD: "+" | ".join(f"{tf}: {macd[tf]}" for tf in timeframes)
     ]
 
-def build_message(signals,state,tickers,manual=False,btc_context=None,basket=None):
-    btc_context=btc_context if isinstance(btc_context,dict) else {}
+def build_message(signals,state,tickers,manual=False,basket=None):
     gate_active=bool(((state.get("last_filter_report") or {}).get("gate") or {}).get("active"))
     title_prefix="🟡 دروازه BTC فعال | " if gate_active else ""
     lines=[f"{title_prefix}🔷 Scanner 5 | Kraken Futures | {datetime.now(REPORT_TZ):%Y-%m-%d %H:%M:%S} Tehran",
@@ -1014,10 +986,6 @@ def run(manual_report=False,status_report=False):
     except Exception as exc:
         LOG.warning("Ticker snapshot unavailable; scanning/report continues with N/A live prices: %s",exc)
         tickers={}
-    try:btc_context=bitcoin_impulse_context()
-    except Exception as exc:
-        LOG.warning("BTC 1h Impulse context unavailable: %s",exc)
-        btc_context={"cross":None,"direction":None,"age":None,"golden":False}
     if manual_report:
         cycle_id=datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S_%f")+f"-{os.getpid()}"
         archive_dir=Path(__file__).resolve().parent/"reports"/datetime.now(REPORT_TZ).strftime("%Y/%m/%d")/cycle_id
@@ -1026,7 +994,7 @@ def run(manual_report=False,status_report=False):
             from scanner5_display import send_signal_charts
             send_signal_charts(["PF_XBTUSD","PF_XAUTUSD"],[],archive_dir=str(archive_dir))
         except Exception as e:LOG.warning("Charts unavailable for manual report; text continues: %s",e)
-        report_text=build_message([],state,tickers,True,btc_context)
+        report_text=build_message([],state,tickers,True)
         (archive_dir/"manual-report.txt").write_text(report_text+"\n",encoding="utf-8")
         today=datetime.now(REPORT_TZ).date()
         todays_signals=[]
@@ -1108,7 +1076,7 @@ def run(manual_report=False,status_report=False):
             from scanner5_display import send_signal_charts
             send_signal_charts(report_symbols,signals,archive_dir=str(archive_dir))
         except Exception as e:LOG.warning("Charts unavailable; text report continues: %s",e)
-        report_text=build_message(signals,state,tickers,False,btc_context,basket)
+        report_text=build_message(signals,state,tickers,False,basket)
         (archive_dir/"automatic-report.txt").write_text(report_text+"\n",encoding="utf-8")
         metadata={"cycle_id":cycle_id,"report_type":"automatic","created_at_tehran":datetime.now(REPORT_TZ).isoformat(),"symbols":report_symbols,"signal_count":len(signals),"signals":signals,"basket":basket,"filter_report":filter_report}
         (archive_dir/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
