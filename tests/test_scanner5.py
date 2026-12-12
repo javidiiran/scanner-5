@@ -679,7 +679,7 @@ class Scanner5BasketSnapshotTests(unittest.TestCase):
         self.assertEqual([x["symbol"] for x in state["last_baskets"]["adx_er"]], ["PF_B"])
 
     def test_automatic_report_no_longer_contains_basket_lists(self):
-        with patch.object(scanner, "context_text", return_value="market status"), \\
+        with patch.object(scanner, "context_text", return_value="market status"), \
              patch.object(scanner, "report_indicator_lines", return_value=[]):
             report = scanner.build_message(
                 [], {"last_basket": [{"symbol": "PF_HIDDEN"}]}, {},
@@ -695,7 +695,7 @@ class Scanner5BasketSnapshotTests(unittest.TestCase):
             "daily_signal_history": [],
             "last_filter_report": {"report_version": "scanner5-four-stage-v1", "gate": {"active": False, "reason": "ended"}},
         }
-        with patch.object(scanner, "context_text", return_value="market status"), \\
+        with patch.object(scanner, "context_text", return_value="market status"), \
              patch.object(scanner, "report_indicator_lines", return_value=[]):
             report = scanner.build_message([], state, {}, manual=True)
         self.assertIn("جهت آخرین تقاطع بیت‌کوین و مبنای سبدها: SELL", report)
