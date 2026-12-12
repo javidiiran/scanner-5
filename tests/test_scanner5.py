@@ -135,6 +135,37 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(len(second["metrics"]), 8)
         self.assertEqual(second["bucket_start_ms"], bucket-engine.SIX_HOUR_MS)
 
+    def test_one_symbol_with_missing_data_is_excluded_without_blocking_others(self):
+        symbols = ["PF_BAD"] + [f"PF_GOOD{i}" for i in range(6)]
+        bars = [
+            scanner.Candle(0, 100, 102, 99, 101, 1),
+            scanner.Candle(engine.SIX_HOUR_MS, 101, 103, 100, 102, 1),
+        ]
+
+        def fetch(symbol, timeframe):
+            if symbol == "PF_BAD":
+                raise RuntimeError("symbol-specific data unavailable")
+            return []
+
+        state = {}
+        with patch.object(scanner, "get_instruments", return_value=symbols), \
+             patch.object(scanner, "fetch_candles", side_effect=fetch), \
+             patch.object(engine, "_aggregate_six_hour_candles", return_value=bars):
+            first = engine._refresh_six_hour_universe(state, set())
+            second = engine._refresh_six_hour_universe(state, set())
+            third = engine._refresh_six_hour_universe(state, set())
+
+        self.assertFalse(first["complete"])
+        self.assertFalse(second["complete"])
+        self.assertTrue(third["complete"])
+        self.assertEqual(third["failed"], ["PF_BAD"])
+        self.assertNotIn("PF_BAD", third["metrics"])
+        self.assertEqual(set(third["metrics"]), set(symbols[1:]))
+        self.assertEqual(third["pending"], [])
+
+        movers, _ = engine._select_allowed_baskets("BUY", third["metrics"], set())
+        self.assertEqual({item[0] for item in movers}, set(symbols[1:]))
+
     def test_adx_er_metrics_are_directional_and_composite(self):
         rising = [
             scanner.Candle(i*engine.SIX_HOUR_MS, 100+i, 102+i, 99+i, 101+i, 1)
