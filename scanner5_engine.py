@@ -248,7 +248,8 @@ def refresh_basket_snapshot(state, direction=None, cross_time_ms=None):
     cross_time_ms = cross_time_ms or lifecycle.get("cross_time_ms") or state.get("last_basket_cross_time_ms")
     cache = state.get("six_hour_universe_cache")
     metrics = cache.get("metrics", {}) if isinstance(cache, dict) else {}
-    if direction not in ("BUY", "SELL") or not isinstance(metrics, dict) or not metrics:
+    if (direction not in ("BUY", "SELL") or not isinstance(cache, dict)
+            or not cache.get("complete") or not isinstance(metrics, dict) or not metrics):
         return state
     excluded = set(state.get("excluded_symbols", []))
     movers, adx_er = _select_allowed_baskets(direction, metrics, excluded)
