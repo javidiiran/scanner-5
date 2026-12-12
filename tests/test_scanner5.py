@@ -117,6 +117,11 @@ class Scanner5EngineTests(unittest.TestCase):
         self.assertEqual(len(signals), 1)
         self.assertEqual(signals[0]["signal_price"], 110.0)
         self.assertEqual(signals[0]["signal_price_last_time"], "2026-12-12T16:00:00.000Z")
+        self.assertGreaterEqual(signals[0]["signal_time_ms"], signals[0]["basket_entered_at_ms"])
+        self.assertLess(
+            signals[0]["signal_time_ms"] - signals[0]["basket_entered_at_ms"],
+            engine.FINAL_WINDOW_MS,
+        )
         self.assertTrue(funnel["chain_valid"])
         for stage in engine.STAGES:
             self.assertEqual(funnel["funnel"][stage]["entered"], 1)
