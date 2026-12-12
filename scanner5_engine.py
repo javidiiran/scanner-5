@@ -686,6 +686,7 @@ def run_engine_cycle(state, tickers=None):
             symbol, values, entered_at, direction, selection["sources"]
         )
     state["basket_entries"] = new_entries
+    cross_time_ms = int(gate["cross"]["time"])
     state["last_basket"] = basket
     state["last_basket_at_ms"] = basket_now_ms
     state["last_basket_direction"] = direction
