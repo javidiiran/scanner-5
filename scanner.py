@@ -942,11 +942,11 @@ def build_message(signals,state,tickers,manual=False,basket=None):
                 ("impulse_pivot_1m","۴) چرخش خط سیگنال Impulse MACD یک‌دقیقه‌ای در مهلت ۳۰ دقیقه"),
             )
             if isinstance(funnel,dict):
+                lines.append("فیلتر | ورودی | ردشده | خروجی")
                 for key,label in labels:
                     row=funnel.get(key,{})
                     lines.append(
-                        f"{label} | ورودی: {row.get('entered',0)} | خروجی: {row.get('passed',0)} | "
-                        f"ردشده: {row.get('rejected',0)}"
+                        f"{label} | {row.get('entered',0)} | {row.get('rejected',0)} | {row.get('passed',0)}"
                     )
                 lines.append(f"عبور از آخرین فیلتر: {fr.get('final_pass',0)}")
                 lines.append("کنترل پیوستگی زنجیره: "+("سالم" if fr.get("chain_valid") else "ناسازگار"))
