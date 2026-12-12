@@ -119,13 +119,26 @@ class TelegramControl:
             return
         action=callback.get("data","")
         if action.startswith("s5_remove:"):
-            symbol=action.split(":",1)[1].strip().upper()
-            if symbol:
-                from scanner import update_state_document
-                from scanner5_engine import remove_from_basket
-                update_state_document(lambda state: remove_from_basket(state,symbol))
-                self.state_dirty.set()
-                self.api("sendMessage",{"chat_id":self.chat,"text":f"{symbol} removed from the Scanner 5 basket; it will remain excluded until re-enabled in state."})
+            # Callback identity is scoped to one basket and one direction:
+            # s5_remove:<source>:<direction>:<symbol>
+            parts=action.split(":",3)
+            if len(parts)==4:
+                _,basket_source,direction,symbol=parts
+                basket_source=basket_source.strip().upper()
+                direction=direction.strip().upper()
+                symbol=symbol.strip().upper()
+                if (basket_source in ("6H_MOVERS","6H_ADX_ER")
+                        and direction in ("BUY","SELL") and symbol):
+                    from scanner import update_state_document
+                    from scanner5_engine import remove_from_basket
+                    update_state_document(
+                        lambda state: remove_from_basket(
+                            state,symbol,basket_source,direction
+                        )
+                    )
+                    self.state_dirty.set()
+                    self.api("sendMessage",{"chat_id":self.chat,
+                        "text":f"{symbol} از سبد {basket_source} در جهت {direction} حذف شد؛ رتبه بعدی همان سبد و همان جهت جایگزین می‌شود. سبد دیگر و جهت مخالف تغییر نمی‌کنند."})
         elif action=="s5_start":
             was_enabled=self.enabled
             self.enabled=True
@@ -192,7 +205,8 @@ class TelegramControl:
                         di_text=f"{float(pdi):.1f}/{float(mdi):.1f}" if pdi is not None and mdi is not None else "N/A"
                         rank=int(row.get("rank",len(lines)-4) or 0)
                         lines.append(f"{rank}. {symbol} | تغییر ۶ساعته {change_text} | ADX {adx_text} | ER {er_text} | امتیاز {score_text} | +DI/-DI {di_text}")
-                        keyboard.append([{"text":f"✖ حذف {symbol}","callback_data":f"s5_remove:{symbol}"}])
+                        source_id="6H_MOVERS" if key=="movers" else "6H_ADX_ER"
+                        keyboard.append([{"text":f"✖ حذف {symbol} از همین سبد","callback_data":f"s5_remove:{source_id}:{snapshot_direction}:{symbol}"}])
                     if not rows:
                         lines.append("در این سبد ارزی واجد شرایط وجود ندارد.")
                     payload={"chat_id":self.chat,"text":"\n".join(lines)}
