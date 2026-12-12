@@ -145,7 +145,7 @@ class Scanner5EngineTests(unittest.TestCase):
             self.assertFalse(report["active"])
             self.assertEqual(state["btc_scan_lifecycle"]["status"], "ended")
             self.assertIn("BITCOIN", send.call_args.args[0])
-            self.assertIn("ENDED", send.call_args.args[0])
+            self.assertIn("𝗘𝗡𝗗𝗘𝗗", send.call_args.args[0])
 
     def test_btc_cross_confirmation_expires_after_five_hours_without_start(self):
         now_ms = int(time.time() * 1000)
@@ -230,8 +230,12 @@ class Scanner5EngineTests(unittest.TestCase):
         with patch.object(scanner, "get_instruments", return_value=symbols), \
              patch.object(scanner, "fetch_candles", side_effect=fetch), \
              patch.object(engine, "_aggregate_six_hour_candles", return_value=bars):
-            first = engine._refresh_six_hour_universe(state, set())
-            second = engine._refresh_six_hour_universe(state, set())
+            first_live = engine._refresh_six_hour_universe(state, set())
+            first = {**first_live, "metrics":dict(first_live["metrics"]),
+                     "pending":list(first_live["pending"]), "failed":list(first_live["failed"])}
+            second_live = engine._refresh_six_hour_universe(state, set())
+            second = {**second_live, "metrics":dict(second_live["metrics"]),
+                      "pending":list(second_live["pending"]), "failed":list(second_live["failed"])}
             third = engine._refresh_six_hour_universe(state, set())
 
         self.assertFalse(first["complete"])
