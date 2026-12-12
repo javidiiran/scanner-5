@@ -1,6 +1,6 @@
 {
   "date_tehran": "2026-12-11",
-  "updated_at_tehran": "2026-12-11T23:50:08.827486+03:30",
+  "updated_at_tehran": "2026-12-12T16:43:29.675Z",
   "signal_count": 6,
   "signals": [
     {
@@ -195,6 +195,155 @@
     }
   ],
   "reports": [
+    {
+      "cycle_id": "20261211T215739_549441-2437",
+      "report_type": "automatic",
+      "created_at_tehran": "2026-12-11T21:57:47.930135+03:30",
+      "report_file": "20261211T215739_549441-2437/automatic-report.txt",
+      "metadata_file": "20261211T215739_549441-2437/metadata.json",
+      "charts": [
+        "20261211T215739_549441-2437/charts/PF_XAUTUSD.png",
+        "20261211T215739_549441-2437/charts/PF_XBTUSD.png"
+      ]
+    },
+    {
+      "cycle_id": "20261211T220618_800969-2266",
+      "report_type": "automatic",
+      "created_at_tehran": "2026-12-11T22:06:26.302076+03:30",
+      "report_file": "20261211T220618_800969-2266/automatic-report.txt",
+      "metadata_file": "20261211T220618_800969-2266/metadata.json",
+      "charts": [
+        "20261211T220618_800969-2266/charts/PF_XAUTUSD.png",
+        "20261211T220618_800969-2266/charts/PF_XBTUSD.png"
+      ]
+    },
+    {
+      "cycle_id": "20261211T222718_673516-2260",
+      "report_type": "automatic",
+      "created_at_tehran": "2026-12-11T22:27:25.505410+03:30",
+      "report_file": "20261211T222718_673516-2260/automatic-report.txt",
+      "metadata_file": "20261211T222718_673516-2260/metadata.json",
+      "charts": [
+        "20261211T222718_673516-2260/charts/PF_XAUTUSD.png",
+        "20261211T222718_673516-2260/charts/PF_XBTUSD.png"
+      ]
+    },
+    {
+      "cycle_id": "20261211T222814_647722-2274",
+      "report_type": "automatic",
+      "created_at_tehran": "2026-12-11T22:28:20.988236+03:30",
+      "report_file": "20261211T222814_647722-2274/automatic-report.txt",
+      "metadata_file": "20261211T222814_647722-2274/metadata.json",
+      "charts": [
+        "20261211T222814_647722-2274/charts/PF_XAUTUSD.png",
+        "20261211T222814_647722-2274/charts/PF_XBTUSD.png"
+      ]
+    },
+    {
+      "cycle_id": "20261211T223128_227129-2476",
+      "report_type": "automatic",
+      "created_at_tehran": "2026-12-11T22:31:46.482901+03:30",
+      "report_file": "20261211T223128_227129-2476/automatic-report.txt",
+      "metadata_file": "20261211T223128_227129-2476/metadata.json",
+      "charts": [
+        "20261211T223128_227129-2476/charts/PF_CTSIUSD.png",
+        "20261211T223128_227129-2476/charts/PF_DEXEUSD.png",
+        "20261211T223128_227129-2476/charts/PF_MOGUSD.png",
+        "20261211T223128_227129-2476/charts/PF_XAUTUSD.png",
+        "20261211T223128_227129-2476/charts/PF_XBTUSD.png"
+      ]
+    },
+    {
+      "cycle_id": "20261211T223711_006486-2935",
+      "report_type": "automatic",
+      "created_at_tehran": "2026-12-11T22:37:22.929007+03:30",
+      "report_file": "20261211T223711_006486-2935/automatic-report.txt",
+      "metadata_file": "20261211T223711_006486-2935/metadata.json",
+      "charts": [
+        "20261211T223711_006486-2935/charts/PF_PORTALUSD.png",
+        "20261211T223711_006486-2935/charts/PF_XAUTUSD.png",
+        "20261211T223711_006486-2935/charts/PF_XBTUSD.png"
+      ]
+    },
+    {
+      "cycle_id": "20261211T225348_424780-2318",
+      "report_type": "automatic",
+      "created_at_tehran": "2026-12-11T22:53:56.925227+03:30",
+      "report_file": "20261211T225348_424780-2318/automatic-report.txt",
+      "metadata_file": "20261211T225348_424780-2318/metadata.json",
+      "charts": [
+        "20261211T225348_424780-2318/charts/PF_XAUTUSD.png",
+        "20261211T225348_424780-2318/charts/PF_XBTUSD.png"
+      ]
+    },
+    {
+      "cycle_id": "20261211T225934_728999-2841",
+      "report_type": "manual",
+      "created_at_tehran": "2026-12-11T22:59:44.027944+03:30",
+      "report_file": "20261211T225934_728999-2841/manual-report.txt",
+      "metadata_file": "20261211T225934_728999-2841/metadata.json",
+      "charts": [
+        "20261211T225934_728999-2841/charts/PF_XAUTUSD.png",
+        "20261211T225934_728999-2841/charts/PF_XBTUSD.png"
+      ]
+    },
+    {
+      "cycle_id": "20261211T230524_692348-2269",
+      "report_type": "automatic",
+      "created_at_tehran": "2026-12-11T23:05:31.208387+03:30",
+      "report_file": "20261211T230524_692348-2269/automatic-report.txt",
+      "metadata_file": "20261211T230524_692348-2269/metadata.json",
+      "charts": [
+        "20261211T230524_692348-2269/charts/PF_XAUTUSD.png",
+        "20261211T230524_692348-2269/charts/PF_XBTUSD.png"
+      ]
+    },
+    {
+      "cycle_id": "20261211T231509_013377-2478",
+      "report_type": "automatic",
+      "created_at_tehran": "2026-12-11T23:15:18.250182+03:30",
+      "report_file": "20261211T231509_013377-2478/automatic-report.txt",
+      "metadata_file": "20261211T231509_013377-2478/metadata.json",
+      "charts": [
+        "20261211T231509_013377-2478/charts/PF_XAUTUSD.png",
+        "20261211T231509_013377-2478/charts/PF_XBTUSD.png"
+      ]
+    },
+    {
+      "cycle_id": "20261211T232135_157678-3075",
+      "report_type": "manual",
+      "created_at_tehran": "2026-12-11T23:21:45.153278+03:30",
+      "report_file": "20261211T232135_157678-3075/manual-report.txt",
+      "metadata_file": "20261211T232135_157678-3075/metadata.json",
+      "charts": [
+        "20261211T232135_157678-3075/charts/PF_XAUTUSD.png",
+        "20261211T232135_157678-3075/charts/PF_XBTUSD.png"
+      ]
+    },
+    {
+      "cycle_id": "20261211T232828_748445-2498",
+      "report_type": "automatic",
+      "created_at_tehran": "2026-12-11T23:28:36.181828+03:30",
+      "report_file": "20261211T232828_748445-2498/automatic-report.txt",
+      "metadata_file": "20261211T232828_748445-2498/metadata.json",
+      "charts": [
+        "20261211T232828_748445-2498/charts/PF_XAUTUSD.png",
+        "20261211T232828_748445-2498/charts/PF_XBTUSD.png"
+      ]
+    },
+    {
+      "cycle_id": "20261211T233009_125882-2701",
+      "report_type": "automatic",
+      "created_at_tehran": "2026-12-11T23:30:22.416121+03:30",
+      "report_file": "20261211T233009_125882-2701/automatic-report.txt",
+      "metadata_file": "20261211T233009_125882-2701/metadata.json",
+      "charts": [
+        "20261211T233009_125882-2701/charts/PF_MOODENGUSD.png",
+        "20261211T233009_125882-2701/charts/PF_NEARUSD.png",
+        "20261211T233009_125882-2701/charts/PF_XAUTUSD.png",
+        "20261211T233009_125882-2701/charts/PF_XBTUSD.png"
+      ]
+    },
     {
       "cycle_id": "20261211T235000_825048-5153",
       "report_type": "manual",
