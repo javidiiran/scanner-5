@@ -65,9 +65,10 @@ class Scanner5EngineTests(unittest.TestCase):
             changes = {"PF_A": 8.0, "PF_B": 19.0, "PF_C": -4.0, "PF_D": 12.0}
             with patch.object(engine, "_daily_change",
                               side_effect=lambda symbol, ticker: changes[symbol]):
-                buy, _ = engine._select_basket("BUY", {}, set())
-                sell, _ = engine._select_basket("SELL", {}, set())
-                buy_excluded, _ = engine._select_basket("BUY", {}, {"PF_B"})
+                tickers = {symbol: {"last": "100"} for symbol in changes}
+                buy, _ = engine._select_basket("BUY", tickers, set())
+                sell, _ = engine._select_basket("SELL", tickers, set())
+                buy_excluded, _ = engine._select_basket("BUY", tickers, {"PF_B"})
         self.assertEqual([x[0] for x in buy], ["PF_B", "PF_D", "PF_A"])
         self.assertEqual([x[0] for x in sell], ["PF_C"])
         self.assertEqual([x[0] for x in buy_excluded], ["PF_D", "PF_A"])
