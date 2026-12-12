@@ -72,17 +72,19 @@ class TelegramControl:
     def clear_history(self):
         from scanner import update_state_document
         now_ms=int(time.time()*1000)
+        count_box={"count":0}
         def mutate(state):
+            count_box["count"]=len(state.get("daily_signal_history",[]))
             state["daily_signal_history"]=[]
             state["daily_signal_history_date_tehran"]=datetime.now(TEHRAN).date().isoformat()
             state["daily_history_clear_at_ms"]=now_ms
             return state
-        updated=update_state_document(mutate)
-        count=0
+        update_state_document(mutate)
+        count=count_box["count"]
         self.state_dirty.set()
         self.manual.set()
         self.api("sendMessage",{"chat_id":self.chat,
-            "text":"Daily signal history cleared; basket exclusions and engine state were preserved."})
+            "text":f"Daily signal history cleared: {count}. Basket exclusions and engine state were preserved."})
 
     def handle(self,update):
         callback=update.get("callback_query") or {}
@@ -197,7 +199,7 @@ def _basket_signature():
 
 
 def persist_runtime_state(force=False):
-    """Persist scanner state, controls and daily-report receipt to the repository."""
+    """Persist runtime state and retry any previously committed but unpushed state."""
     global _LAST_STATE_PUSH_AT, _LAST_BASKET_SIGNATURE
     if os.getenv("GITHUB_ACTIONS","").lower()!="true":
         return
@@ -213,12 +215,24 @@ def persist_runtime_state(force=False):
         archive_status=subprocess.run(["git","status","--porcelain","--","reports"],
             cwd=ROOT,check=True,capture_output=True,text=True)
         archive_dirty=bool(archive_status.stdout.strip())
-        if not force and not state_dirty and not control_dirty and not daily_dirty and not archive_dirty:
+
+        # A failed push/rebase leaves a local commit while the working tree is
+        # clean. Detect that commit explicitly so the next cycle retries it.
+        ahead_check=subprocess.run(["git","rev-list","--count","origin/main..HEAD"],
+            cwd=ROOT,check=False,capture_output=True,text=True)
+        if ahead_check.returncode!=0:
+            subprocess.run(["git","fetch","origin","main"],cwd=ROOT,check=True,timeout=60)
+            ahead_check=subprocess.run(["git","rev-list","--count","origin/main..HEAD"],
+                cwd=ROOT,check=True,capture_output=True,text=True)
+        has_unpushed=int(ahead_check.stdout.strip() or "0")>0
+
+        if not force and not state_dirty and not control_dirty and not daily_dirty and not archive_dirty and not has_unpushed:
             return
         if (not force and state_dirty and not control_dirty and not daily_dirty
-                and not archive_dirty and not basket_changed
+                and not archive_dirty and not basket_changed and not has_unpushed
                 and time.monotonic()-_LAST_STATE_PUSH_AT<STATE_PERSIST_INTERVAL_SECONDS):
             return
+
         subprocess.run(["git","config","user.name","github-actions[bot]"],cwd=ROOT,check=True)
         subprocess.run(["git","config","user.email","41898282+github-actions[bot]@users.noreply.github.com"],cwd=ROOT,check=True)
         add_paths=["state.json","scan_control.json","daily_report_state.json"]
@@ -228,21 +242,26 @@ def persist_runtime_state(force=False):
         staged=subprocess.run(["git","diff","--cached","--quiet"],cwd=ROOT,check=False)
         if staged.returncode!=0:
             subprocess.run(["git","commit","-m","Persist Scanner 5 runtime state"],cwd=ROOT,check=True,timeout=60)
+
         subprocess.run(["git","fetch","origin","main"],cwd=ROOT,check=True,timeout=60)
         rebase=subprocess.run(["git","rebase","origin/main"],cwd=ROOT,check=False,timeout=120)
         if rebase.returncode:
             subprocess.run(["git","rebase","--abort"],cwd=ROOT,check=False)
-            LOG.error("Could not rebase Scanner 5 runtime state onto main; preserving local commit for retry")
+            LOG.error("Scanner 5 state rebase failed; pending local commit retained for retry")
             return
-        pushed=subprocess.run(["git","push","origin","HEAD:main"],cwd=ROOT,check=False,timeout=120)
-        if pushed.returncode:
-            LOG.error("Scanner 5 runtime state push failed; next state change will retry")
-        else:
-            _LAST_STATE_PUSH_AT=time.monotonic()
-            _LAST_BASKET_SIGNATURE=basket_signature
-    except Exception:
-        LOG.exception("Scanner 5 state persistence failed; scanning continues")
 
+        ahead_check=subprocess.run(["git","rev-list","--count","origin/main..HEAD"],
+            cwd=ROOT,check=True,capture_output=True,text=True)
+        if int(ahead_check.stdout.strip() or "0")>0:
+            pushed=subprocess.run(["git","push","origin","HEAD:main"],cwd=ROOT,check=False,timeout=120)
+            if pushed.returncode:
+                LOG.error("Scanner 5 runtime state push failed; next cycle will retry the unpushed commit")
+                return
+            subprocess.run(["git","fetch","origin","main"],cwd=ROOT,check=True,timeout=60)
+        _LAST_STATE_PUSH_AT=time.monotonic()
+        _LAST_BASKET_SIGNATURE=basket_signature
+    except Exception:
+        LOG.exception("Scanner 5 state persistence failed; pending changes will be retried")
 
 def _launch(args):
     return subprocess.Popen([sys.executable,"-u",str(SCANNER)]+args,cwd=ROOT)
