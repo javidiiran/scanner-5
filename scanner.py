@@ -923,7 +923,9 @@ def build_message(signals,state,tickers,manual=False,basket=None):
         lines.extend(["","━━ LAST CYCLE FILTER RESULTS ━━"])
         fr=state.get("last_filter_report")
         lines.append(
-            f"اندازه سبد: {fr.get('basket_size',0) if isinstance(fr,dict) else 0} | "
+            f"سبد رشد/افت ۶ساعته: {fr.get('mover_basket_size',0) if isinstance(fr,dict) else 0} | "
+            f"سبد ADX+ER شش‌ساعته: {fr.get('adx_er_basket_size',0) if isinstance(fr,dict) else 0} | "
+            f"اجتماع سبدهای مجاز: {fr.get('basket_size',0) if isinstance(fr,dict) else 0} | "
             f"قبلاً سیگنال‌شده در همین ورود: {fr.get('already_signaled_in_basket',0) if isinstance(fr,dict) else 0} | "
             f"ورودی فیلتر اول: {state.get('last_symbols_scanned',0)} | "
             f"خطاهای داده: {state.get('last_data_errors',0)} | "
@@ -956,16 +958,24 @@ def build_message(signals,state,tickers,manual=False,basket=None):
             lines.append("گزارش زنجیره‌ای معتبر برای آخرین چرخه موجود نیست.")
     else:
         active_basket = basket if isinstance(basket, list) else state.get("last_basket", [])
-        lines.extend(["","━━ TOP 10 FUTURES BASKET ━━"])
+        lines.extend(["","━━ ALLOWED FUTURES BASKETS | 6H ━━"])
         fr = state.get("last_filter_report") or {}
         gate = fr.get("gate", {})
         lines.append("جهت موتور: " + str(fr.get("direction", "نامشخص")))
         lines.append("شرط BTC: " + ("فعال" if gate.get("active") else str(gate.get("reason", "نامشخص"))))
         if not active_basket:
-            lines.append("دروازه BTC فعال نیست یا سبد واجد شرایطی پیدا نشد.")
+            if fr.get("market_data_refreshing"):
+                lines.append(f"در حال تکمیل داده‌های بسته‌شده شش‌ساعته؛ باقی‌مانده: {fr.get('six_hour_pending',0)} ارز.")
+            else:
+                lines.append("دروازه BTC فعال نیست یا سبد واجد شرایطی پیدا نشد.")
         for rank, entry in enumerate(active_basket, 1):
             symbol = entry.get("symbol", "N/A")
-            daily_text = fmt_change(entry.get("daily_change"))
+            six_hour_text = fmt_change(entry.get("six_hour_change"))
+            adx_text = f"{float(entry['adx']):.1f}" if entry.get("adx") is not None else "N/A"
+            er_text = f"{float(entry['er']):+.3f}" if entry.get("er") is not None else "N/A"
+            score_text = f"{float(entry['adx_er_score']):.2f}" if entry.get("adx_er_score") is not None else "N/A"
+            source_labels = {"6H_MOVERS":"رشد/افت ۶ساعته","6H_ADX_ER":"ADX+ER ۶ساعته"}
+            source_text = " + ".join(source_labels.get(x,x) for x in entry.get("basket_sources",[]))
             try:
                 metrics = market_metrics(symbol, tickers.get(symbol, {}))
                 weekly_cs = fetch_candles(symbol, "1d")
@@ -977,7 +987,7 @@ def build_message(signals,state,tickers,manual=False,basket=None):
             rsi_text = f"{rsi_value:.1f}" if rsi_value is not None else "N/A"
             entered = int(entry.get("entered_at_ms", 0) or 0)
             elapsed_min = max(0, int((time.time()*1000-entered)/60000)) if entered else 0
-            lines.append(f"{rank}. 🔵 {symbol} | هفتگی {fmt_change(weekly)} | روزانه {daily_text} | ساعتی {fmt_change(hourly)} | RSI 1H {rsi_text} | زمان حضور در سبد {elapsed_min} دقیقه")
+            lines.append(f"{rank}. 🔵 {symbol} | مبنای ورود: {source_text} | تغییر ۶ساعته {six_hour_text} | ADX {adx_text} | ER {er_text} | امتیاز ADX×ER {score_text} | هفتگی {fmt_change(weekly)} | روزانه {fmt_change(metrics.get('daily_change'))} | ساعتی {fmt_change(hourly)} | RSI 1H {rsi_text} | حضور در سبد {elapsed_min} دقیقه")
             lines.extend(report_indicator_lines(symbol))
         lines.extend(["","━━ NEW SIGNALS ━━"])
         if not signals:
@@ -1130,7 +1140,9 @@ def run(manual_report=False,status_report=False):
             "basket_entered_at_ms":raw.get("basket_entered_at_ms"),
             "btc_cross_confirmed_ms":raw.get("btc_cross_confirmed_ms"),
             "filter_trace":raw.get("filter_trace",{}),
-            "engine_version":ENGINE_VERSION,"daily_change":raw.get("daily_change"),
+            "engine_version":ENGINE_VERSION,"six_hour_change":raw.get("six_hour_change"),
+            "adx":raw.get("adx"),"er":raw.get("er"),"adx_er_score":raw.get("adx_er_score"),
+            "basket_sources":raw.get("basket_sources",[]),
         }
         signals.append(item)
         history.append(item)
