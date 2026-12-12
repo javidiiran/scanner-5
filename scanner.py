@@ -293,14 +293,27 @@ def fmt_price(v):
         return f"{value:.10g}" if math.isfinite(value) and value>0 else "N/A"
     except Exception:return "N/A"
 
-def ticker_price(ticker):
-    for key in ("last","lastPrice","markPrice"):
+def last_trade_price(ticker):
+    """Return only the latest traded price; never substitute mark/index price."""
+    for key in ("last","lastPrice"):
         try:
             value=float(ticker.get(key))
-            if math.isfinite(value) and value>0:return value
+            if math.isfinite(value) and value>0:
+                return value
         except (TypeError,ValueError):
             continue
     return None
+
+
+def ticker_price(ticker):
+    value=last_trade_price(ticker)
+    if value is not None:
+        return value
+    try:
+        value=float(ticker.get("markPrice"))
+        return value if math.isfinite(value) and value>0 else None
+    except (TypeError,ValueError):
+        return None
 def latest_confirmed_smc_box(candles_15m):
     """Return the newest closed/confirmed 15m SMC order block (internal or swing)."""
     if len(candles_15m)<202:
@@ -1108,7 +1121,7 @@ def run(manual_report=False,status_report=False):
         item={
             "symbol":raw["symbol"],"direction":raw["direction"],
             "signal_time_ms":int(raw.get("signal_time_ms") or time.time()*1000),
-            "signal_price":raw.get("signal_price"),"cross_time_ms":raw.get("cross_time_ms"),
+            "signal_price":raw.get("signal_price"),"signal_price_last_time":raw.get("signal_price_last_time"),"cross_time_ms":raw.get("cross_time_ms"),
             "basket_entered_at_ms":raw.get("basket_entered_at_ms"),
             "btc_cross_confirmed_ms":raw.get("btc_cross_confirmed_ms"),
             "filter_trace":raw.get("filter_trace",{}),
