@@ -309,7 +309,7 @@
       "PF_BCHUSD|BUY|1797001200000",
       "PF_TIAUSD|SELL|1797026400000|scanner5-dual-smc-v4"
     ],
-    "last_cycle_at_ms": 1797101102744,
+    "last_cycle_at_ms": 1797101232326,
     "last_symbols_scanned": 0,
     "last_signals_count": 0,
     "last_data_errors": 0,
@@ -352,9 +352,9 @@
     "excluded_symbols": [],
     "excluded_symbols_at_ms": {},
     "daily_history_clear_at_ms_by_date": {
-      "2026-12-12": 1797100773899
+      "2026-12-12": 1797101242882
     },
-    "daily_history_clear_at_ms": 1797100773899,
+    "daily_history_clear_at_ms": 1797101242882,
     "btc_scan_lifecycle": {
       "status": "expired",
       "direction": "BUY",
