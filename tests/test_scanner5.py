@@ -1,0 +1,184 @@
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import scanner
+import scanner5_engine as engine
+
+
+def sample_candles(count=300):
+    return [
+        scanner.Candle(
+            i * 60_000,
+            100.0 + i * 0.01,
+            101.0 + i * 0.01,
+            99.0 + i * 0.01,
+            100.5 + i * 0.01,
+            1000.0,
+        )
+        for i in range(count)
+    ]
+
+
+class Scanner5EngineTests(unittest.TestCase):
+    def setUp(self):
+        self.candles = sample_candles()
+
+    def patch_market(self):
+        stack = [
+            patch.object(scanner, "fetch_candles", return_value=self.candles),
+            patch.object(scanner, "last_closed_cross", return_value={
+                "direction": "BUY",
+                "time": int(time.time() * 1000) - 2 * 60 * 60 * 1000,
+                "index": len(self.candles) - 1,
+            }),
+            patch.object(scanner, "latest_confirmed_smc_box", return_value={"bias": 1}),
+            patch.object(scanner, "get_instruments", return_value=[
+                "PF_XBTUSD", "PF_XAUTUSD", "PF_TEST",
+            ]),
+            patch.object(engine, "_regular_macd_direction", return_value="BUY"),
+            patch.object(engine, "sqzmom_histogram",
+                         return_value=[None] * 296 + [4.0, 2.0, 3.0, 5.0]),
+            patch.object(engine, "_impulse_signal_line",
+                         return_value=[None] * 296 + [4.0, 2.0, 3.0, 5.0]),
+        ]
+        for item in stack:
+            item.start()
+            self.addCleanup(item.stop)
+
+    def test_pivot_patterns_are_directional_and_non_monotonic(self):
+        self.assertTrue(engine._pivot_pattern([4, 2, 3, 5], "BUY"))
+        self.assertTrue(engine._pivot_pattern([2, 4, 3, 1], "SELL"))
+        self.assertFalse(engine._pivot_pattern([1, 2, 3, 4], "BUY"))
+        self.assertFalse(engine._pivot_pattern([4, 3, 2, 1], "SELL"))
+        self.assertFalse(engine._pivot_pattern([1, 2, 3], "BUY"))
+
+    def test_kraken_change24h_is_percent_points(self):
+        self.assertEqual(engine._ticker_24h_change({"change24h": 12.75}, 100.0), 12.75)
+        self.assertEqual(engine._ticker_24h_change({"change24h": -8.5}, 100.0), -8.5)
+
+    def test_basket_is_ranked_by_direction_and_respects_exclusions(self):
+        with patch.object(scanner, "get_instruments",
+                          return_value=["PF_A", "PF_B", "PF_C", "PF_D"]):
+            changes = {"PF_A": 8.0, "PF_B": 19.0, "PF_C": -4.0, "PF_D": 12.0}
+            with patch.object(engine, "_daily_change",
+                              side_effect=lambda symbol, ticker: changes[symbol]):
+                buy, _ = engine._select_basket("BUY", {}, set())
+                sell, _ = engine._select_basket("SELL", {}, set())
+                buy_excluded, _ = engine._select_basket("BUY", {}, {"PF_B"})
+        self.assertEqual([x[0] for x in buy], ["PF_B", "PF_D", "PF_A"])
+        self.assertEqual([x[0] for x in sell], ["PF_C"])
+        self.assertEqual([x[0] for x in buy_excluded], ["PF_D", "PF_A"])
+
+    def test_full_four_stage_path_and_one_signal_per_basket_entry(self):
+        self.patch_market()
+        tickers = {"PF_TEST": {"last": "110", "change24h": 10.0}}
+        state, signals, basket, funnel, gate = engine.run_engine_cycle({}, tickers)
+        self.assertTrue(gate["active"])
+        self.assertEqual([x["symbol"] for x in basket], ["PF_TEST"])
+        self.assertEqual(len(signals), 1)
+        self.assertTrue(funnel["chain_valid"])
+        for stage in engine.STAGES:
+            self.assertEqual(funnel["funnel"][stage]["entered"], 1)
+            self.assertEqual(funnel["funnel"][stage]["passed"], 1)
+            self.assertEqual(funnel["funnel"][stage]["rejected"], 0)
+
+        emitted_key = (
+            f"PF_TEST|BUY|{signals[0]['basket_entered_at_ms']}|"
+            f"{signals[0]['cross_time_ms']}|{engine.ENGINE_VERSION}"
+        )
+        state["emitted_cross_keys"] = [emitted_key]
+        state2, repeated, basket2, funnel2, gate2 = engine.run_engine_cycle(state, tickers)
+        self.assertTrue(gate2["active"])
+        self.assertEqual(repeated, [])
+        self.assertEqual(funnel2["already_signaled_in_basket"], 1)
+        self.assertEqual(funnel2["eligible_filter_input"], 0)
+        self.assertTrue(funnel2["chain_valid"])
+
+    def test_final_filter_expires_from_individual_basket_entry(self):
+        self.patch_market()
+        entered = int(time.time() * 1000) - 30 * 60 * 1000
+        state = {"basket_entries": {
+            "PF_TEST": {"entered_at_ms": entered, "direction": "BUY"}
+        }}
+        tickers = {"PF_TEST": {"last": "110", "change24h": 10.0}}
+        _, signals, _, funnel, _ = engine.run_engine_cycle(state, tickers)
+        final = funnel["funnel"]["impulse_pivot_1m"]
+        self.assertEqual(signals, [])
+        self.assertEqual(final["entered"], 1)
+        self.assertEqual(final["passed"], 0)
+        self.assertEqual(final["rejected"], 1)
+
+    def test_remove_persists_exclusion_and_entry_timestamp(self):
+        state = {
+            "basket_entries": {"PF_TEST": {"entered_at_ms": 123, "direction": "BUY"}},
+            "last_basket": [{"symbol": "PF_TEST"}],
+        }
+        updated = engine.remove_from_basket(state, "PF_TEST")
+        self.assertIn("PF_TEST", updated["excluded_symbols"])
+        self.assertNotIn("PF_TEST", updated["basket_entries"])
+        self.assertEqual(updated["last_basket"], [])
+        self.assertGreater(updated["excluded_symbols_at_ms"]["PF_TEST"], 0)
+
+
+class Scanner5IndicatorTests(unittest.TestCase):
+    def test_zlema_is_not_dema_and_uses_half_period_lag(self):
+        values = [float(i * i + 3 * i + 7) for i in range(120)]
+        length = 34
+        lag = (length - 1) // 2
+        advanced = [
+            value + (value - (values[i-lag] if i >= lag else 0.0))
+            for i, value in enumerate(values)
+        ]
+        self.assertEqual(scanner.zlema(values, length), scanner.ema(advanced, length))
+        first = scanner.ema(values, length)
+        second = scanner.ema(first, length)
+        dema = [2.0 * a - b for a, b in zip(first, second)]
+        self.assertNotEqual(scanner.zlema(values, length), dema)
+
+
+class Scanner5StateTests(unittest.TestCase):
+    def test_save_state_merges_concurrent_removal_and_history_clear(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "state.json"
+            original_path, original_lock = scanner.STATE_PATH, scanner.STATE_LOCK_PATH
+            scanner.STATE_PATH = path
+            scanner.STATE_LOCK_PATH = path.with_suffix(".json.lock")
+            try:
+                path.write_text(
+                    '{"schema_version":1,"scanner5_v1":'
+                    '{"excluded_symbols":["PF_REMOVE"],'
+                    '"excluded_symbols_at_ms":{"PF_REMOVE":200},'
+                    '"daily_history_clear_at_ms":200,'
+                    '"daily_signal_history":[]}}',
+                    encoding="utf-8",
+                )
+                stale = {
+                    "excluded_symbols": [],
+                    "basket_entries": {
+                        "PF_REMOVE": {"entered_at_ms": 100, "direction": "BUY"},
+                        "PF_KEEP": {"entered_at_ms": 100, "direction": "BUY"},
+                    },
+                    "last_basket": [
+                        {"symbol": "PF_REMOVE"}, {"symbol": "PF_KEEP"}
+                    ],
+                    "daily_history_clear_at_ms": 100,
+                    "daily_signal_history": [
+                        {"symbol": "PF_OLD", "signal_time_ms": 150},
+                        {"symbol": "PF_NEW", "signal_time_ms": 250},
+                    ],
+                }
+                merged = scanner.save_state(stale)
+                self.assertIn("PF_REMOVE", merged["excluded_symbols"])
+                self.assertNotIn("PF_REMOVE", merged["basket_entries"])
+                self.assertEqual([x["symbol"] for x in merged["last_basket"]], ["PF_KEEP"])
+                self.assertEqual([x["symbol"] for x in merged["daily_signal_history"]], ["PF_NEW"])
+            finally:
+                scanner.STATE_PATH = original_path
+                scanner.STATE_LOCK_PATH = original_lock
+
+
+if __name__ == "__main__":
+    unittest.main()
