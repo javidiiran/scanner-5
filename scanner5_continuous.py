@@ -153,8 +153,10 @@ class TelegramControl:
             if not isinstance(snapshot,dict) or not snapshot:
                 self.api("sendMessage",{"chat_id":self.chat,"text":"هنوز snapshot معتبری از دو سبد برای نمایش ثبت نشده است."})
             else:
-                direction=snapshot.get("direction","نامشخص")
-                cross_ms=int(snapshot.get("cross_time_ms",0) or 0)
+                lifecycle=state.get("btc_scan_lifecycle",{}) if isinstance(state.get("btc_scan_lifecycle"),dict) else {}
+                direction=lifecycle.get("direction") or snapshot.get("direction","نامشخص")
+                snapshot_direction=snapshot.get("direction","نامشخص")
+                cross_ms=int(lifecycle.get("cross_time_ms") or snapshot.get("cross_time_ms",0) or 0)
                 cross_text="نامشخص"
                 if cross_ms:
                     cross_text=datetime.fromtimestamp(cross_ms/1000,tz=timezone.utc).astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
@@ -166,11 +168,14 @@ class TelegramControl:
                     rows=snapshot.get(key,[])
                     rows=rows if isinstance(rows,list) else []
                     lines=[
-                        f"{title} | جهت BTC: {direction}",
+                        f"{title} | جهت آخرین تقاطع BTC: {direction}",
+                        f"جهت snapshot فهرست: {snapshot_direction}",
                         f"زمان تقاطع مبنا: {cross_text} تهران",
                         sort_note,
                         f"تعداد: {len(rows)}",
                     ]
+                    if snapshot_direction != direction:
+                        lines.append("هشدار: این فهرست متعلق به جهت قبلی است؛ تا تکمیل داده‌های شش‌ساعته، رتبه‌بندی جدید جایگزین نشده است.")
                     keyboard=[]
                     for row in rows:
                         symbol=str(row.get("symbol","N/A")).upper()
