@@ -7,7 +7,7 @@ from typing import Any
 
 import scanner as sc
 
-ENGINE_VERSION = "scanner5-basket-pivot-v1"
+ENGINE_VERSION = "scanner5-basket-pivot-v2"
 BASKET_SIZE = 10
 FINAL_WINDOW_MS = 30 * 60 * 1000
 BTC_WINDOW_MS = 5 * 60 * 60 * 1000
