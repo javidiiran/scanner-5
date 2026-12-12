@@ -29,11 +29,11 @@ def _num(value):
 
 
 def _ticker_24h_change(ticker, current):
-    for key in ("change24hPercent", "percentageChange", "changePercentage", "change24hPct"):
+    # Kraken Futures v3 defines change24h as a percentage value (not a fraction).
+    for key in ("change24h", "change24hPercent", "percentageChange", "changePercentage", "change24hPct"):
         value = _num(ticker.get(key))
         if value is not None:
-            # Kraken payloads may expose either percent points or a fraction.
-            return value * 100.0 if abs(value) <= 1.0 and key == "change24h" else value
+            return value
     opening = None
     for key in ("open24h", "openPrice24h", "open"):
         opening = _num(ticker.get(key))
