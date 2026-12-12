@@ -201,8 +201,12 @@ def save_state(candidate):
             list(latest.get("emitted_cross_keys",[]))+list(candidate.get("emitted_cross_keys",[]))
         ))[-5000:]
 
+        entries=merged.get("basket_entries",{})
+        if not isinstance(entries,dict):
+            entries={}
         for symbol in merged["excluded_symbols"]:
-            merged.get("basket_entries",{}).pop(symbol,None)
+            entries.pop(symbol,None)
+        merged["basket_entries"]=entries
         merged["last_basket"]=[
             item for item in merged.get("last_basket",[])
             if str(item.get("symbol","")).upper() not in set(merged["excluded_symbols"])
@@ -1019,7 +1023,7 @@ def run(manual_report=False,status_report=False):
             LOG.error("Previously generated signal report is still pending Telegram delivery")
             return -1
         state.pop("pending_signal_report",None)
-        save_state(state)
+        state=save_state(state)
 
     from scanner5_engine import run_engine_cycle, ENGINE_VERSION
     try:
@@ -1027,6 +1031,16 @@ def run(manual_report=False,status_report=False):
     except Exception:
         LOG.exception("New Scanner 5 engine cycle failed")
         return -1
+
+    # Merge Telegram removals received while this scan was running before any
+    # newly confirmed signal can be persisted or reported.
+    latest_state=load_state()
+    excluded=set(state.get("excluded_symbols",[])) | set(latest_state.get("excluded_symbols",[]))
+    state["excluded_symbols"]=sorted(excluded)
+    raw_signals=[item for item in raw_signals if item.get("symbol") not in excluded]
+    basket=[item for item in basket if item.get("symbol") not in excluded]
+    state["basket_entries"]={k:v for k,v in state.get("basket_entries",{}).items() if k not in excluded}
+    state["last_basket"]=basket
 
     history=state.get("daily_signal_history",[])
     history=history if isinstance(history,list) else []
@@ -1055,10 +1069,11 @@ def run(manual_report=False,status_report=False):
         "emitted_cross_keys":list(keys)[-5000:],
         "last_filter_report":filter_report,
         "last_signals_count":len(signals),
-        "last_symbols_scanned":len(basket),
+        "last_symbols_scanned":filter_report.get("eligible_filter_input",len(basket)),
         "last_cycle_at_ms":int(time.time()*1000),
     })
-    save_state(state)
+    state=save_state(state)
+    basket=state.get("last_basket",basket)
 
     if signals or status_report:
         cycle_id=datetime.now(REPORT_TZ).strftime("%Y%m%dT%H%M%S_%f")+f"-{os.getpid()}"
@@ -1078,7 +1093,7 @@ def run(manual_report=False,status_report=False):
         if not send_text(report_text,reply_markup=keyboard if basket else None):
             if signals:
                 state["pending_signal_report"]=signals
-                save_state(state)
+                state=save_state(state)
             LOG.error("Telegram report delivery failed; cycle will retry")
             return -1
     return len(signals)
